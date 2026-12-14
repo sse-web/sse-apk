@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --apk-bg: #070b14;
+  --apk-card: rgba(14, 21, 36, 0.84);
+  --apk-card-solid: #0e1524;
+  --apk-inset: rgba(7, 11, 20, 0.8);
+  --apk-border: rgba(148, 163, 184, 0.15);
+  --apk-border-strong: rgba(148, 163, 184, 0.28);
+  --apk-text-primary: #f8fafc;
+  --apk-text-secondary: #cbd5e1;
+  --apk-text-muted: #8b9bb4;
+  --apk-nav-bg: rgba(7, 11, 20, 0.84);
+  --apk-menu: #0d1424;
+  --apk-hover: rgba(16, 185, 129, 0.12);
+  --apk-btn: rgba(15, 23, 42, 0.88);
+  --apk-btn-border: rgba(148, 163, 184, 0.22);
+  --apk-shadow: 0 22px 54px -14px rgba(0, 0, 0, 0.72);
+  --apk-grid-dot: rgba(148, 163, 184, 0.08);
+}
+
+html.light {
+  color-scheme: light;
+  --apk-bg: #f5f7fb;
+  --apk-card: rgba(255, 255, 255, 0.96);
+  --apk-card-solid: #ffffff;
+  --apk-inset: #f1f5f9;
+  --apk-border: rgba(15, 23, 42, 0.09);
+  --apk-border-strong: rgba(15, 23, 42, 0.18);
+  --apk-text-primary: #0f172a;
+  --apk-text-secondary: #334155;
+  --apk-text-muted: #64748b;
+  --apk-nav-bg: rgba(255, 255, 255, 0.9);
+  --apk-menu: #ffffff;
+  --apk-hover: rgba(16, 185, 129, 0.1);
+  --apk-btn: #ffffff;
+  --apk-btn-border: rgba(15, 23, 42, 0.14);
+  --apk-shadow: 0 20px 44px -14px rgba(15, 23, 42, 0.18);
+  --apk-grid-dot: rgba(15, 23, 42, 0.055);
+}
+
+html {
+  background-color: var(--apk-bg);
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--apk-bg);
+  background-image: radial-gradient(var(--apk-grid-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--apk-text-primary);
+  min-height: 100vh;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@keyframes apkPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.apk-pop-in {
+  animation: apkPopIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.apk-card {
+  background: var(--apk-card);
+  border: 1px solid var(--apk-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.apk-card-solid {
+  background: var(--apk-card-solid);
+  border: 1px solid var(--apk-border);
+}
+
+.apk-inset {
+  background: var(--apk-inset);
+  border: 1px solid var(--apk-border);
+}
+
+.apk-hero {
+  background:
+    radial-gradient(640px circle at 10% 0%, rgba(16, 185, 129, 0.16), transparent 55%),
+    radial-gradient(540px circle at 92% 10%, rgba(56, 189, 248, 0.14), transparent 55%),
+    var(--apk-card-solid);
+  border: 1px solid var(--apk-border-strong);
+}
+
+.apk-nav {
+  background: var(--apk-nav-bg);
+  border-bottom: 1px solid var(--apk-border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.apk-menu {
+  background: var(--apk-menu);
+  border: 1px solid var(--apk-border-strong);
+  box-shadow: var(--apk-shadow);
+}
+
+.apk-icon-btn {
+  background: var(--apk-btn);
+  border: 1px solid var(--apk-btn-border);
+  color: var(--apk-text-secondary);
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.apk-icon-btn:hover {
+  border-color: rgba(16, 185, 129, 0.55);
+  color: var(--apk-text-primary);
+}
+
+.apk-input {
+  background: var(--apk-inset);
+  border: 1px solid var(--apk-border-strong);
+  color: var(--apk-text-primary);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.apk-input::placeholder {
+  color: var(--apk-text-muted);
+  opacity: 0.85;
+}
+
+.apk-input:focus {
+  outline: none;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.apk-text-primary {
+  color: var(--apk-text-primary);
+}
+.apk-text-secondary {
+  color: var(--apk-text-secondary);
+}
+.apk-text-muted {
+  color: var(--apk-text-muted);
+}
+
+.apk-row {
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+.apk-row:hover {
+  background-color: var(--apk-hover);
+}
+
+.apk-divider {
+  border-color: var(--apk-border);
+}
+
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea {
+    font-size: 16px;
+  }
+}
