@@ -203,11 +203,11 @@ export default function HomePage() {
 
               {user?.isAdmin && (
                 <Link
-                  href="/studio"
+                  href="/app/add"
                   className="apk-inset apk-text-primary inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold hover:border-sky-500"
                 >
                   <Wrench className="h-3.5 w-3.5 text-sky-400" />
-                  Manage Apps in Studio
+                  Add App (/app/add)
                 </Link>
               )}
             </div>

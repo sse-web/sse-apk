@@ -111,6 +111,31 @@ export function formatExtLabel(fmt: FileFormat): string {
   return `.${fmt}`;
 }
 
+export function getMimeTypeForFormat(fmt: FileFormat): string {
+  switch (fmt) {
+    case "apk":
+      return "application/vnd.android.package-archive";
+    case "exe":
+      return "application/vnd.microsoft.portable-executable";
+    case "msi":
+      return "application/x-msi";
+    case "dmg":
+      return "application/x-apple-diskimage";
+    case "pkg":
+      return "application/x-newton-compatible-pkg";
+    case "deb":
+      return "application/vnd.debian.binary-package";
+    case "rpm":
+      return "application/x-rpm";
+    case "zip":
+      return "application/zip";
+    case "tar.gz":
+      return "application/gzip";
+    default:
+      return "application/octet-stream";
+  }
+}
+
 export function detectClientPlatform(): PlatformId {
   if (typeof navigator === "undefined") return "windows";
   const uaDataPlatform = (
@@ -150,11 +175,6 @@ export function detectClientArch(): CpuArch {
   return "universal";
 }
 
-/**
- * Picks the best downloadable release for a target OS:
- * 1) Latest stable release for that OS
- * 2) Most recent release for that OS
- */
 export function pickBestReleaseForPlatform(
   releases: ReleaseBuildDTO[],
   platform: PlatformId
@@ -172,6 +192,24 @@ export function pickBestReleaseForPlatform(
     b.createdAt.localeCompare(a.createdAt)
   );
   return sorted[0] || null;
+}
+
+const SKIPPED_ASSET_RE =
+  /(\.blockmap|\.yml|\.yaml|\.json|\.txt|\.md|\.sig|\.asc|\.sha256|\.sha512|\.md5|\.sum|\.nupkg|\.pdb|\.d\.ts|\.map|^releases$|^checksums?)/i;
+
+const ALLOWED_INSTALLABLE_RE =
+  /(\.apk|\.aab|\.exe|\.msi|\.dmg|\.pkg|\.appimage|\.deb|\.rpm|\.ipa|\.zip|\.tar\.gz|\.tgz)$/i;
+
+/**
+ * Returns true ONLY for real downloadable app/installer/archive binaries,
+ * filtering out electron-builder metadata (.blockmap, latest.yml), checksums,
+ * signatures, and source maps.
+ */
+export function isInstallableReleaseAsset(fileName: string): boolean {
+  const name = fileName.trim();
+  if (!name) return false;
+  if (SKIPPED_ASSET_RE.test(name)) return false;
+  return ALLOWED_INSTALLABLE_RE.test(name);
 }
 
 export function inferPlatformAndFormatFromFilename(fileName: string): {
@@ -199,11 +237,12 @@ export function inferPlatformAndFormatFromFilename(fileName: string): {
   if (low.endsWith(".rpm")) return { platform: "linux", fileFormat: "rpm", arch };
   if (low.endsWith(".ipa")) return { platform: "ios", fileFormat: "ipa", arch };
   if (low.endsWith(".tar.gz") || low.endsWith(".tgz")) {
-    const plat: PlatformId = low.includes("mac") || low.includes("darwin")
-      ? "macos"
-      : low.includes("win")
-        ? "windows"
-        : "linux";
+    const plat: PlatformId =
+      low.includes("mac") || low.includes("darwin")
+        ? "macos"
+        : low.includes("win")
+          ? "windows"
+          : "linux";
     return { platform: plat, fileFormat: "tar.gz", arch };
   }
   if (low.endsWith(".zip")) {

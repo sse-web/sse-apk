@@ -166,3 +166,19 @@ body {
     font-size: 16px;
   }
 }
+
+/* Shiki Markdown Code Blocks */
+.apk-shiki-container pre.shiki {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+html.dark .apk-shiki-container pre.shiki {
+  background-color: #011627 !important;
+}
+html.light .apk-shiki-container pre.shiki {
+  background-color: #fafafa !important;
+}

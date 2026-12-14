@@ -2,20 +2,19 @@
 
 All notable changes to **SSE APK** are documented in this file.
 
-## [1.0.0] - 2026-12-14
+## [1.1.0] - 2026-12-14
 
 ### Added
-- Initialize Next.js 16 project with Tailwind CSS v4, TypeScript, and MongoDB storage (`16c2063`).
-- Add authentication routes (`/api/auth/login`, `/api/auth/logout`, `/api/auth/callback/sse`) supporting OAuth (`16c2063`).
-- Add comprehensive `README.md` for SSE APK distribution portal featuring dynamic OS auto-detection and multi-select filtering (`d23723c`).
-
----
+- **Direct `/api/download` Streaming Proxy (`src/app/api/download/route.ts`):**
+  - Replaced external GitHub redirect downloads with a login-gated streaming download proxy (`/api/download?app=<slug>&release=<id>`). Downloads now stay on SSE APK with proper `Content-Disposition`, MIME types, Range support, and background telemetry logging.
+- **Proper Markdown Reader with Shiki (`src/components/MarkdownViewer.tsx`, `src/lib/shiki-highlight.ts`):**
+  - Added full Markdown rendering (headings, bold/italic, inline code, links, lists, checklists, blockquotes, tables) with **Shiki** syntax highlighting (`night-owl` for dark mode, `one-light` for light mode) and 1-click Copy buttons on fenced code blocks across release changelogs, app descriptions, and wizard previews.
+- **Dedicated `/app/add` & `/app/[slug]/edit` 4-Step Locked Wizard (`src/components/AppWizardForm.tsx`):**
+  - Built a strictly gated 4-step workflow (**1. App Identity → 2. OS Platforms → 3. Files & GitHub Importer → 4. Review & Publish**) where future steps stay locked until prior steps pass validation.
+- **Smart Filtered GitHub Asset Importer (`src/app/api/admin/github-release/route.ts`):**
+  - Automatically filters GitHub Releases to installable app/archive files (`.apk`, `.aab`, `.exe`, `.msi`, `.dmg`, `.pkg`, `.AppImage`, `.deb`, `.rpm`, `.ipa`, `.zip`, `.tar.gz`), skipping `.blockmap`, `.yml`, `.sha256`, and metadata files, with selective checkboxes, release version picker, and automatic SHA-256 digest extraction.
+- **In-Browser SHA-256 File Verifier & Screenshots Lightbox (`src/components/ChecksumVerifier.tsx`, `src/app/app/[slug]/page.tsx`):**
+  - Added Web Crypto SHA-256 local file verification, an **All Files** tab, shareable OS deep links, app screenshots gallery with lightbox, and quick Admin Edit shortcuts.
 
 ## [1.0.0] - 2026-12-14
-
-### Added
-- Initial release of **SSE APK** (`sse-apk-web`) with Next.js 16, Tailwind CSS v4, MongoDB, and SSE Accounts OAuth 2.1 + PKCE.
-- Dynamic client OS detection (Windows, macOS, Linux, Android, iOS) and interactive per-OS build switching.
-- Multi-select OS filtering (`Any` / `All`), file format filtering (`.apk`, `.exe`, `.msi`, `.dmg`, `.AppImage`, `.deb`, `.ipa`, `.zip`), and search.
-- Server-enforced login-gated downloads (`/api/downloads/[slug]/[releaseId]`) with personal download history (`/downloads`) and update detection.
-- Admin Publisher Studio (`/studio`) with multi-platform toggles, release file manager, and 1-click GitHub Releases asset importer.
+- Initial release of SSE APK with dynamic OS detection, multi-select OS filters, login-gated downloads, and Publisher Studio.

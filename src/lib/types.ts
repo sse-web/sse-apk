@@ -72,6 +72,7 @@ export interface ApkAppDTO {
   iconSvg: string | null;
   websiteUrl: string | null;
   githubUrl: string | null;
+  screenshots: string[];
   availablePlatforms: PlatformId[];
   releases: ReleaseBuildDTO[];
   featured: boolean;

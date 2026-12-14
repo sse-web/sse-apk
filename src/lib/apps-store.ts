@@ -90,7 +90,8 @@ export function serializeRelease(
   const fmt = String(raw.fileFormat || "other").toLowerCase() as FileFormat;
   const arch = String(raw.arch || "universal").toLowerCase() as CpuArch;
   const url =
-    typeof raw.downloadUrl === "string" && /^https?:\/\//i.test(raw.downloadUrl.trim())
+    typeof raw.downloadUrl === "string" &&
+    /^https?:\/\//i.test(raw.downloadUrl.trim())
       ? raw.downloadUrl.trim()
       : "";
 
@@ -136,6 +137,13 @@ export function serializeApkApp(
     releases
   );
 
+  const screenshots = Array.isArray(doc.screenshots)
+    ? doc.screenshots
+        .map((s) => String(s || "").trim())
+        .filter((s) => /^https?:\/\//i.test(s))
+        .slice(0, 6)
+    : [];
+
   return {
     id: String(doc._id || doc.slug),
     slug: String(doc.slug || ""),
@@ -162,6 +170,7 @@ export function serializeApkApp(
       /^https?:\/\//i.test(doc.githubUrl.trim())
         ? doc.githubUrl.trim()
         : null,
+    screenshots,
     availablePlatforms,
     releases,
     featured: Boolean(doc.featured),
@@ -191,6 +200,7 @@ export async function ensureSeededApps(): Promise<void> {
             update: {
               $setOnInsert: {
                 ...item,
+                screenshots: [],
                 createdAt: now,
                 updatedAt: now,
               },
@@ -211,7 +221,7 @@ function getFallbackApps(includeRawUrls: boolean): ApkAppDTO[] {
   const now = new Date().toISOString();
   return SEED_APK_APPS.map((item) =>
     serializeApkApp(
-      { _id: item.slug, ...item, createdAt: now, updatedAt: now },
+      { _id: item.slug, ...item, screenshots: [], createdAt: now, updatedAt: now },
       { includeRawUrls }
     )
   );

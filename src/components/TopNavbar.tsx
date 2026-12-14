@@ -10,6 +10,7 @@ import {
   Menu,
   Moon,
   Package,
+  Plus,
   Sun,
   Wrench,
   X,
@@ -37,7 +38,10 @@ export function TopNavbar() {
       ? [{ href: "/downloads", label: "My Downloads", icon: History }]
       : []),
     ...(user?.isAdmin
-      ? [{ href: "/studio", label: "Publisher Studio", icon: Wrench }]
+      ? [
+          { href: "/studio", label: "Studio", icon: Wrench },
+          { href: "/app/add", label: "Add App", icon: Plus },
+        ]
       : []),
   ];
 

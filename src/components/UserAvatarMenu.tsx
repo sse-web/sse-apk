@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   LogOut,
+  Plus,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -161,14 +162,24 @@ export function UserAvatarMenu() {
                 My Downloads
               </Link>
               {user.isAdmin && (
-                <Link
-                  href="/studio"
-                  onClick={() => setOpen(false)}
-                  className="apk-row apk-text-primary flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold"
-                >
-                  <Wrench className="h-4 w-4 text-sky-400" />
-                  APK Publisher Studio
-                </Link>
+                <>
+                  <Link
+                    href="/app/add"
+                    onClick={() => setOpen(false)}
+                    className="apk-row apk-text-primary flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold"
+                  >
+                    <Plus className="h-4 w-4 text-emerald-400" />
+                    Add New App
+                  </Link>
+                  <Link
+                    href="/studio"
+                    onClick={() => setOpen(false)}
+                    className="apk-row apk-text-primary flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold"
+                  >
+                    <Wrench className="h-4 w-4 text-sky-400" />
+                    APK Publisher Studio
+                  </Link>
+                </>
               )}
               <a
                 href={`${accountsUrl}/account`}

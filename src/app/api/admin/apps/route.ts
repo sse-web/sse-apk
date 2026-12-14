@@ -41,7 +41,7 @@ const releaseSchema = z.object({
   fileSize: z.string().trim().max(40).default("—"),
   sha256: z.string().trim().max(128).optional().nullable(),
   minOsVersion: z.string().trim().max(80).optional().nullable(),
-  changelog: z.string().trim().max(2000).optional().default(""),
+  changelog: z.string().trim().max(8000).optional().default(""),
   isLatest: z.boolean().optional().default(true),
   isPrerelease: z.boolean().optional().default(false),
   downloadCount: z.number().int().min(0).optional().default(0),
@@ -56,7 +56,7 @@ const appBodySchema = z.object({
   name: z.string().trim().min(2).max(80),
   slug: z.string().trim().max(64).optional(),
   tagline: z.string().trim().max(160).optional().default(""),
-  description: z.string().trim().max(2000).optional().default(""),
+  description: z.string().trim().max(8000).optional().default(""),
   category: z.string().trim().min(1).max(40).optional().default("SSE App"),
   accent: z
     .string()
@@ -68,6 +68,11 @@ const appBodySchema = z.object({
   iconSvg: z.string().trim().max(12_000).optional().or(z.literal("")),
   websiteUrl: z.string().trim().url().optional().or(z.literal("")),
   githubUrl: z.string().trim().url().optional().or(z.literal("")),
+  screenshots: z
+    .array(z.string().trim().url())
+    .max(6)
+    .optional()
+    .default([]),
   availablePlatforms: z
     .array(z.enum(["android", "windows", "macos", "linux", "ios", "other"]))
     .optional()
@@ -157,6 +162,7 @@ export async function POST(req: Request) {
     iconSvg: sanitizeInlineSvg(d.iconSvg),
     websiteUrl: d.websiteUrl || null,
     githubUrl: d.githubUrl || null,
+    screenshots: d.screenshots || [],
     availablePlatforms,
     releases: normalizedReleases,
     featured: d.featured,
@@ -213,6 +219,7 @@ export async function PATCH(req: Request) {
   if (d.iconSvg !== undefined) updates.iconSvg = sanitizeInlineSvg(d.iconSvg);
   if (d.websiteUrl !== undefined) updates.websiteUrl = d.websiteUrl || null;
   if (d.githubUrl !== undefined) updates.githubUrl = d.githubUrl || null;
+  if (d.screenshots !== undefined) updates.screenshots = d.screenshots;
   if (d.featured !== undefined) updates.featured = d.featured;
   if (d.published !== undefined) updates.published = d.published;
   if (d.sortOrder !== undefined) updates.sortOrder = d.sortOrder;

@@ -7,7 +7,6 @@ import {
   ArrowRight,
   Check,
   Download,
-  Loader2,
   Lock,
   Sparkles,
 } from "lucide-react";
@@ -46,10 +45,8 @@ export function AppCard({
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>(
     resolveInitialPlatform
   );
-  const [downloading, setDownloading] = useState(false);
   const [justStarted, setJustStarted] = useState(false);
 
-  // Dynamically react when OS detection resolves or user picks an OS filter
   useEffect(() => {
     if (preferredPlatform && app.availablePlatforms.includes(preferredPlatform)) {
       setSelectedPlatform(preferredPlatform);
@@ -69,7 +66,7 @@ export function AppCard({
   const selectedMeta = PLATFORM_MAP[selectedPlatform] || PLATFORM_MAP.other;
   const isDetectedMatch = osReady && selectedPlatform === detectedOs;
 
-  async function triggerDownloadForPlatform(targetPlatform: PlatformId) {
+  function triggerDownloadForPlatform(targetPlatform: PlatformId) {
     const targetRelease = pickBestReleaseForPlatform(app.releases, targetPlatform);
     if (!targetRelease) {
       onDownloadStatus?.(
@@ -82,59 +79,31 @@ export function AppCard({
     if (!user) {
       const nextTarget = `/app/${encodeURIComponent(app.slug)}?os=${encodeURIComponent(
         targetPlatform
-      )}&autoDownload=1`;
+      )}&release=${encodeURIComponent(targetRelease.id)}&autoDownload=1`;
       router.push(`/sign-in?next=${encodeURIComponent(nextTarget)}`);
       return;
     }
 
-    setDownloading(true);
-    try {
-      const res = await fetch(
-        `/api/downloads/${encodeURIComponent(app.slug)}/${encodeURIComponent(
-          targetRelease.id
-        )}`,
-        { cache: "no-store", credentials: "include" }
-      );
-      const j = await res.json();
-      if (res.status === 401) {
-        const nextTarget = `/app/${encodeURIComponent(app.slug)}?os=${encodeURIComponent(
-          targetPlatform
-        )}&autoDownload=1`;
-        router.push(`/sign-in?next=${encodeURIComponent(nextTarget)}`);
-        return;
-      }
-      if (!res.ok || !j.downloadUrl) {
-        onDownloadStatus?.(j.error || "Could not start download.", true);
-        return;
-      }
+    // Download strictly through our own /api/download proxy (never redirects to GitHub)
+    const apiUrl = `/api/download?app=${encodeURIComponent(
+      app.slug
+    )}&release=${encodeURIComponent(targetRelease.id)}&os=${encodeURIComponent(
+      targetPlatform
+    )}`;
+    window.location.assign(apiUrl);
 
-      const a = document.createElement("a");
-      a.href = String(j.downloadUrl);
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      a.download = String(j.fileName || targetRelease.fileName);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-
-      setJustStarted(true);
-      onDownloadStatus?.(
-        `Downloading ${app.name} (${PLATFORM_MAP[targetPlatform].label} · ${formatExtLabel(
-          targetRelease.fileFormat
-        )}) v${targetRelease.version}`
-      );
-      window.setTimeout(() => setJustStarted(false), 2200);
-    } catch {
-      onDownloadStatus?.("Network error while starting download.", true);
-    } finally {
-      setDownloading(false);
-    }
+    setJustStarted(true);
+    onDownloadStatus?.(
+      `Downloading ${app.name} (${PLATFORM_MAP[targetPlatform].label} · ${formatExtLabel(
+        targetRelease.fileFormat
+      )}) via /api/download`
+    );
+    window.setTimeout(() => setJustStarted(false), 2400);
   }
 
   return (
     <div className="apk-card group flex flex-col justify-between gap-4 rounded-3xl p-5 transition duration-150 hover:-translate-y-0.5 hover:border-emerald-500/50">
       <div className="space-y-3.5">
-        {/* Top Row: Icon + Name + Category */}
         <div className="flex items-start gap-3.5">
           <Link href={`/app/${encodeURIComponent(app.slug)}?os=${selectedPlatform}`}>
             <AppIconBadge
@@ -170,7 +139,6 @@ export function AppCard({
           </div>
         </div>
 
-        {/* Interactive Available OS Pills (click any OS to switch & download for that OS) */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
             <span className="apk-text-muted">Available Platforms</span>
@@ -189,7 +157,7 @@ export function AppCard({
                   type="button"
                   onClick={() => {
                     if (isSelected) {
-                      void triggerDownloadForPlatform(plat);
+                      triggerDownloadForPlatform(plat);
                     } else {
                       setSelectedPlatform(plat);
                     }
@@ -221,23 +189,19 @@ export function AppCard({
         </div>
       </div>
 
-      {/* Dynamic OS Download CTA + Details Link */}
       <div className="apk-divider space-y-2.5 border-t pt-3.5">
         {activeRelease ? (
           <button
             type="button"
-            disabled={downloading}
-            onClick={() => void triggerDownloadForPlatform(selectedPlatform)}
-            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition disabled:opacity-50 ${
+            onClick={() => triggerDownloadForPlatform(selectedPlatform)}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
               user
                 ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"
                 : "apk-inset apk-text-primary border-emerald-500/40 hover:bg-emerald-600 hover:text-white"
             }`}
           >
             <span className="flex min-w-0 items-center gap-2">
-              {downloading ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              ) : justStarted ? (
+              {justStarted ? (
                 <Check className="h-4 w-4 shrink-0" />
               ) : user ? (
                 <Download className="h-4 w-4 shrink-0" />
