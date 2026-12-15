@@ -4,39 +4,46 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import {
   listApkApps,
+  normalizeGitHubSyncConfig,
   normalizePlatformList,
+  normalizeReleaseNotesMap,
   sanitizeInlineSvg,
   slugifyApp,
 } from "@/lib/apps-store";
+import { invalidateGitHubRepoCache } from "@/lib/github-sync";
 import { getApkCollections } from "@/lib/mongodb";
+import { detectEditionFromFilename } from "@/lib/platforms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_CACHE = { "Cache-Control": "no-store" };
 
+const formatEnum = z.enum([
+  "apk",
+  "aab",
+  "exe",
+  "msi",
+  "dmg",
+  "pkg",
+  "appimage",
+  "deb",
+  "rpm",
+  "ipa",
+  "zip",
+  "tar.gz",
+  "other",
+]);
+
 const releaseSchema = z.object({
   id: z.string().trim().max(80).optional(),
   version: z.string().trim().min(1).max(40),
   platform: z.enum(["android", "windows", "macos", "linux", "ios", "other"]),
-  fileFormat: z.enum([
-    "apk",
-    "aab",
-    "exe",
-    "msi",
-    "dmg",
-    "pkg",
-    "appimage",
-    "deb",
-    "rpm",
-    "ipa",
-    "zip",
-    "tar.gz",
-    "other",
-  ]),
+  fileFormat: formatEnum,
   arch: z
     .enum(["universal", "x64", "arm64", "x86", "armeabi-v7a"])
     .default("universal"),
+  edition: z.string().trim().max(40).optional().default(""),
   fileName: z.string().trim().min(1).max(180),
   fileSize: z.string().trim().max(40).default("—"),
   sha256: z.string().trim().max(128).optional().nullable(),
@@ -45,12 +52,26 @@ const releaseSchema = z.object({
   isLatest: z.boolean().optional().default(true),
   isPrerelease: z.boolean().optional().default(false),
   downloadCount: z.number().int().min(0).optional().default(0),
+  source: z.enum(["github", "manual"]).optional().default("manual"),
   downloadUrl: z
     .string()
     .trim()
     .url("Each release must have a valid http(s):// download URL."),
   createdAt: z.string().optional(),
 });
+
+const githubSyncSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    repo: z.string().trim().max(240).default(""),
+    includeKeywords: z.array(z.string().trim().max(60)).max(12).default([]),
+    excludeKeywords: z.array(z.string().trim().max(60)).max(12).default([]),
+    includeFormats: z.array(formatEnum).max(13).default([]),
+    includePrereleases: z.boolean().default(false),
+    maxReleases: z.number().int().min(1).max(12).default(5),
+  })
+  .nullable()
+  .optional();
 
 const appBodySchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -68,11 +89,9 @@ const appBodySchema = z.object({
   iconSvg: z.string().trim().max(12_000).optional().or(z.literal("")),
   websiteUrl: z.string().trim().url().optional().or(z.literal("")),
   githubUrl: z.string().trim().url().optional().or(z.literal("")),
-  screenshots: z
-    .array(z.string().trim().url())
-    .max(6)
-    .optional()
-    .default([]),
+  screenshots: z.array(z.string().trim().url()).max(6).optional().default([]),
+  githubSync: githubSyncSchema,
+  releaseNotes: z.record(z.string(), z.string().max(12_000)).optional(),
   availablePlatforms: z
     .array(z.enum(["android", "windows", "macos", "linux", "ios", "other"]))
     .optional()
@@ -82,6 +101,45 @@ const appBodySchema = z.object({
   published: z.boolean().optional().default(true),
   sortOrder: z.number().int().min(1).max(999).optional().default(100),
 });
+
+/**
+ * Deduplicates giant changelogs across multiple files of the same version so
+ * MongoDB documents stay small and clean.
+ */
+function compactReleasesAndNotes(
+  rawReleases: Array<z.infer<typeof releaseSchema>>,
+  existingNotes: Record<string, string>,
+  slug: string,
+  now: Date
+) {
+  const releaseNotes = normalizeReleaseNotesMap(existingNotes);
+  // Keep only manual builds in MongoDB (auto-fetched GitHub builds are hydrated live!)
+  const manualOnly = rawReleases.filter((r) => r.source !== "github");
+
+  const releases = manualOnly.map((r) => {
+    const cleanVer = r.version.trim().replace(/^v/i, "");
+    const rawCl = (r.changelog || "").trim();
+    if (rawCl && !releaseNotes[cleanVer]) {
+      releaseNotes[cleanVer] = rawCl.slice(0, 12_000);
+    }
+    return {
+      ...r,
+      version: cleanVer,
+      edition: r.edition?.trim() || detectEditionFromFilename(r.fileName),
+      id:
+        r.id?.trim() ||
+        `${slug}-${r.platform}-${crypto.randomBytes(3).toString("hex")}`,
+      sha256: r.sha256 || null,
+      minOsVersion: r.minOsVersion || null,
+      // Do not duplicate the full version changelog on every single asset object
+      changelog: rawCl && rawCl === releaseNotes[cleanVer] ? "" : rawCl.slice(0, 600),
+      source: "manual" as const,
+      createdAt: r.createdAt || now.toISOString(),
+    };
+  });
+
+  return { releases, releaseNotes };
+}
 
 export async function GET() {
   const sess = await getSession();
@@ -138,17 +196,24 @@ export async function POST(req: Request) {
   }
 
   const now = new Date();
-  const normalizedReleases = d.releases.map((r) => ({
-    ...r,
-    id: r.id?.trim() || `${slug}-${r.platform}-${crypto.randomBytes(3).toString("hex")}`,
-    sha256: r.sha256 || null,
-    minOsVersion: r.minOsVersion || null,
-    createdAt: r.createdAt || now.toISOString(),
-  }));
+  const normalizedSync = normalizeGitHubSyncConfig(d.githubSync);
+  const { releases, releaseNotes } = compactReleasesAndNotes(
+    d.releases,
+    d.releaseNotes || {},
+    slug,
+    now
+  );
+
+  if (!normalizedSync?.enabled && releases.length === 0) {
+    return NextResponse.json(
+      { error: "Enable GitHub Auto-Fetch OR add at least 1 downloadable release file." },
+      { status: 400, headers: NO_CACHE }
+    );
+  }
 
   const availablePlatforms = normalizePlatformList(
     d.availablePlatforms,
-    normalizedReleases
+    releases
   );
 
   await apps.insertOne({
@@ -163,8 +228,11 @@ export async function POST(req: Request) {
     websiteUrl: d.websiteUrl || null,
     githubUrl: d.githubUrl || null,
     screenshots: d.screenshots || [],
+    githubSync: normalizedSync,
+    releaseNotes,
     availablePlatforms,
-    releases: normalizedReleases,
+    releases,
+    releaseDownloadCounts: {},
     featured: d.featured,
     published: d.published,
     totalDownloads: 0,
@@ -172,6 +240,10 @@ export async function POST(req: Request) {
     createdAt: now,
     updatedAt: now,
   });
+
+  if (normalizedSync?.enabled) {
+    invalidateGitHubRepoCache(normalizedSync.repo);
+  }
 
   return NextResponse.json({ ok: true, slug }, { status: 201, headers: NO_CACHE });
 }
@@ -224,21 +296,30 @@ export async function PATCH(req: Request) {
   if (d.published !== undefined) updates.published = d.published;
   if (d.sortOrder !== undefined) updates.sortOrder = d.sortOrder;
 
+  if (d.githubSync !== undefined) {
+    const normSync = normalizeGitHubSyncConfig(d.githubSync);
+    updates.githubSync = normSync;
+    if (normSync?.repo) invalidateGitHubRepoCache(normSync.repo);
+  }
+
   let nextReleases = Array.isArray(existing.releases)
     ? (existing.releases as Array<Record<string, unknown>>)
     : [];
 
-  if (d.releases !== undefined) {
-    nextReleases = d.releases.map((r) => ({
-      ...r,
-      id:
-        r.id?.trim() ||
-        `${slug}-${r.platform}-${crypto.randomBytes(3).toString("hex")}`,
-      sha256: r.sha256 || null,
-      minOsVersion: r.minOsVersion || null,
-      createdAt: r.createdAt || now.toISOString(),
-    }));
-    updates.releases = nextReleases;
+  if (d.releases !== undefined || d.releaseNotes !== undefined) {
+    const compacted = compactReleasesAndNotes(
+      d.releases || [],
+      d.releaseNotes ??
+        (existing.releaseNotes as Record<string, string> | undefined) ??
+        {},
+      slug,
+      now
+    );
+    if (d.releases !== undefined) {
+      nextReleases = compacted.releases;
+      updates.releases = compacted.releases;
+    }
+    updates.releaseNotes = compacted.releaseNotes;
   }
 
   if (d.availablePlatforms !== undefined || d.releases !== undefined) {

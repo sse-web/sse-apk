@@ -19,7 +19,7 @@ export const PLATFORMS: PlatformMeta[] = [
     primaryExt: ".apk",
     formats: ["apk", "aab", "zip"],
     installNote:
-      "Open the downloaded .apk file on Android and allow 'Install unknown apps' for your browser if prompted.",
+      "Open the downloaded .apk file on Android and allow 'Install unknown apps' for your browser if prompted. (.aab files are Google Play bundles and cannot be side-loaded directly.)",
   },
   {
     id: "windows",
@@ -83,7 +83,7 @@ export const PLATFORM_MAP: Record<PlatformId, PlatformMeta> = PLATFORMS.reduce(
 
 export const ALL_FILE_FORMATS: Array<{ value: FileFormat; label: string }> = [
   { value: "apk", label: ".apk (Android Package)" },
-  { value: "aab", label: ".aab (Android App Bundle)" },
+  { value: "aab", label: ".aab (Play Store Bundle)" },
   { value: "exe", label: ".exe (Windows Installer)" },
   { value: "msi", label: ".msi (Windows MSI)" },
   { value: "dmg", label: ".dmg (macOS Disk Image)" },
@@ -95,6 +95,19 @@ export const ALL_FILE_FORMATS: Array<{ value: FileFormat; label: string }> = [
   { value: "zip", label: ".zip (Archive)" },
   { value: "tar.gz", label: ".tar.gz (Tarball)" },
   { value: "other", label: "Other File" },
+];
+
+/** Default direct-installable formats (excludes .aab Play Store bundles by default). */
+export const DEFAULT_SYNC_FORMATS: FileFormat[] = [
+  "apk",
+  "exe",
+  "msi",
+  "dmg",
+  "pkg",
+  "appimage",
+  "deb",
+  "rpm",
+  "ipa",
 ];
 
 export const ALL_ARCHS: Array<{ value: CpuArch; label: string }> = [
@@ -115,6 +128,8 @@ export function getMimeTypeForFormat(fmt: FileFormat): string {
   switch (fmt) {
     case "apk":
       return "application/vnd.android.package-archive";
+    case "aab":
+      return "application/octet-stream";
     case "exe":
       return "application/vnd.microsoft.portable-executable";
     case "msi":
@@ -175,22 +190,74 @@ export function detectClientArch(): CpuArch {
   return "universal";
 }
 
+/**
+ * Infers an app edition/variant label from a filename (e.g. "focusflow-lite-v1.0.apk" -> "Lite").
+ */
+export function detectEditionFromFilename(fileName: string): string {
+  const low = (fileName || "").toLowerCase();
+  if (/(^|[-_.\s])lite([-_.\s]|$)/i.test(low)) return "Lite";
+  if (/(^|[-_.\s])pro([-_.\s]|$)/i.test(low)) return "Pro";
+  if (/(^|[-_.\s])mini([-_.\s]|$)/i.test(low)) return "Mini";
+  if (/(^|[-_.\s])go([-_.\s]|$)/i.test(low)) return "Go";
+  if (/(^|[-_.\s])beta([-_.\s]|$)/i.test(low)) return "Beta";
+  if (/(^|[-_.\s])nightly([-_.\s]|$)/i.test(low)) return "Nightly";
+  if (/(^|[-_.\s])debug([-_.\s]|$)/i.test(low)) return "Debug";
+  if (/(^|[-_.\s])portable([-_.\s]|$)/i.test(low)) return "Portable";
+  if (/(^|[-_.\s])foss([-_.\s]|$)/i.test(low)) return "FOSS";
+  return "Standard";
+}
+
+/**
+ * Picks the best directly installable release for a target OS (and optional edition).
+ * Prioritizes:
+ * 1) Directly installable formats (.apk over .aab, .exe/.msi over .zip)
+ * 2) Latest stable release
+ * 3) Standard edition (unless a specific edition is requested)
+ */
 export function pickBestReleaseForPlatform(
   releases: ReleaseBuildDTO[],
-  platform: PlatformId
+  platform: PlatformId,
+  edition?: string | null
 ): ReleaseBuildDTO | null {
-  const matching = releases.filter((r) => r.platform === platform);
+  let matching = releases.filter((r) => r.platform === platform);
   if (matching.length === 0) return null;
 
-  const stableLatest = matching.find((r) => r.isLatest && !r.isPrerelease);
-  if (stableLatest) return stableLatest;
+  if (edition && edition !== "all") {
+    const edMatches = matching.filter(
+      (r) => r.edition.toLowerCase() === edition.toLowerCase()
+    );
+    if (edMatches.length > 0) matching = edMatches;
+  }
 
-  const anyLatest = matching.find((r) => r.isLatest);
-  if (anyLatest) return anyLatest;
+  const formatScore = (r: ReleaseBuildDTO): number => {
+    if (r.fileFormat === "apk") return 100;
+    if (r.fileFormat === "exe") return 95;
+    if (r.fileFormat === "msi") return 90;
+    if (r.fileFormat === "dmg") return 95;
+    if (r.fileFormat === "appimage") return 95;
+    if (r.fileFormat === "deb") return 90;
+    if (r.fileFormat === "ipa") return 95;
+    if (r.fileFormat === "aab") return 10; // Play Store bundle — deprioritize vs .apk
+    return 40;
+  };
 
-  const sorted = [...matching].sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt)
-  );
+  const sorted = [...matching].sort((a, b) => {
+    const aLatest = a.isLatest && !a.isPrerelease ? 2 : a.isLatest ? 1 : 0;
+    const bLatest = b.isLatest && !b.isPrerelease ? 2 : b.isLatest ? 1 : 0;
+    if (bLatest !== aLatest) return bLatest - aLatest;
+
+    const fDiff = formatScore(b) - formatScore(a);
+    if (fDiff !== 0) return fDiff;
+
+    if (!edition) {
+      const aStd = a.edition === "Standard" ? 1 : 0;
+      const bStd = b.edition === "Standard" ? 1 : 0;
+      if (bStd !== aStd) return bStd - aStd;
+    }
+
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+
   return sorted[0] || null;
 }
 
@@ -200,11 +267,6 @@ const SKIPPED_ASSET_RE =
 const ALLOWED_INSTALLABLE_RE =
   /(\.apk|\.aab|\.exe|\.msi|\.dmg|\.pkg|\.appimage|\.deb|\.rpm|\.ipa|\.zip|\.tar\.gz|\.tgz)$/i;
 
-/**
- * Returns true ONLY for real downloadable app/installer/archive binaries,
- * filtering out electron-builder metadata (.blockmap, latest.yml), checksums,
- * signatures, and source maps.
- */
 export function isInstallableReleaseAsset(fileName: string): boolean {
   const name = fileName.trim();
   if (!name) return false;
@@ -216,8 +278,10 @@ export function inferPlatformAndFormatFromFilename(fileName: string): {
   platform: PlatformId;
   fileFormat: FileFormat;
   arch: CpuArch;
+  edition: string;
 } {
   const low = fileName.toLowerCase();
+  const edition = detectEditionFromFilename(fileName);
   let arch: CpuArch = "universal";
   if (low.includes("arm64") || low.includes("aarch64")) arch = "arm64";
   else if (low.includes("x64") || low.includes("amd64") || low.includes("x86_64"))
@@ -225,17 +289,17 @@ export function inferPlatformAndFormatFromFilename(fileName: string): {
   else if (low.includes("armv7") || low.includes("armeabi")) arch = "armeabi-v7a";
   else if (low.includes("x86") || low.includes("ia32")) arch = "x86";
 
-  if (low.endsWith(".apk")) return { platform: "android", fileFormat: "apk", arch };
-  if (low.endsWith(".aab")) return { platform: "android", fileFormat: "aab", arch };
-  if (low.endsWith(".exe")) return { platform: "windows", fileFormat: "exe", arch };
-  if (low.endsWith(".msi")) return { platform: "windows", fileFormat: "msi", arch };
-  if (low.endsWith(".dmg")) return { platform: "macos", fileFormat: "dmg", arch };
-  if (low.endsWith(".pkg")) return { platform: "macos", fileFormat: "pkg", arch };
+  if (low.endsWith(".apk")) return { platform: "android", fileFormat: "apk", arch, edition };
+  if (low.endsWith(".aab")) return { platform: "android", fileFormat: "aab", arch, edition };
+  if (low.endsWith(".exe")) return { platform: "windows", fileFormat: "exe", arch, edition };
+  if (low.endsWith(".msi")) return { platform: "windows", fileFormat: "msi", arch, edition };
+  if (low.endsWith(".dmg")) return { platform: "macos", fileFormat: "dmg", arch, edition };
+  if (low.endsWith(".pkg")) return { platform: "macos", fileFormat: "pkg", arch, edition };
   if (low.endsWith(".appimage"))
-    return { platform: "linux", fileFormat: "appimage", arch };
-  if (low.endsWith(".deb")) return { platform: "linux", fileFormat: "deb", arch };
-  if (low.endsWith(".rpm")) return { platform: "linux", fileFormat: "rpm", arch };
-  if (low.endsWith(".ipa")) return { platform: "ios", fileFormat: "ipa", arch };
+    return { platform: "linux", fileFormat: "appimage", arch, edition };
+  if (low.endsWith(".deb")) return { platform: "linux", fileFormat: "deb", arch, edition };
+  if (low.endsWith(".rpm")) return { platform: "linux", fileFormat: "rpm", arch, edition };
+  if (low.endsWith(".ipa")) return { platform: "ios", fileFormat: "ipa", arch, edition };
   if (low.endsWith(".tar.gz") || low.endsWith(".tgz")) {
     const plat: PlatformId =
       low.includes("mac") || low.includes("darwin")
@@ -243,7 +307,7 @@ export function inferPlatformAndFormatFromFilename(fileName: string): {
         : low.includes("win")
           ? "windows"
           : "linux";
-    return { platform: plat, fileFormat: "tar.gz", arch };
+    return { platform: plat, fileFormat: "tar.gz", arch, edition };
   }
   if (low.endsWith(".zip")) {
     const plat: PlatformId = low.includes("win")
@@ -257,7 +321,7 @@ export function inferPlatformAndFormatFromFilename(fileName: string): {
             : low.includes("ios")
               ? "ios"
               : "other";
-    return { platform: plat, fileFormat: "zip", arch };
+    return { platform: plat, fileFormat: "zip", arch, edition };
   }
-  return { platform: "other", fileFormat: "other", arch };
+  return { platform: "other", fileFormat: "other", arch, edition };
 }

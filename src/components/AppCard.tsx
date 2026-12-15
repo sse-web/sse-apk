@@ -8,6 +8,7 @@ import {
   Check,
   Download,
   Lock,
+  RefreshCw,
   Sparkles,
 } from "lucide-react";
 import { useApkAuth } from "@/components/AuthProvider";
@@ -45,6 +46,9 @@ export function AppCard({
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>(
     resolveInitialPlatform
   );
+  const [selectedEdition, setSelectedEdition] = useState<string>(
+    () => app.editions[0] || "Standard"
+  );
   const [justStarted, setJustStarted] = useState(false);
 
   useEffect(() => {
@@ -55,19 +59,51 @@ export function AppCard({
     }
   }, [preferredPlatform, osReady, detectedOs, app.availablePlatforms]);
 
+  // Available editions for the currently selected OS
+  const editionsForPlatform = useMemo(() => {
+    const list = Array.from(
+      new Set(
+        app.releases
+          .filter((r) => r.platform === selectedPlatform)
+          .map((r) => r.edition)
+          .filter(Boolean)
+      )
+    );
+    return list.sort((a, b) =>
+      a === "Standard" ? -1 : b === "Standard" ? 1 : a.localeCompare(b)
+    );
+  }, [app.releases, selectedPlatform]);
+
+  useEffect(() => {
+    if (
+      editionsForPlatform.length > 0 &&
+      !editionsForPlatform.includes(selectedEdition)
+    ) {
+      setSelectedEdition(editionsForPlatform[0]);
+    }
+  }, [editionsForPlatform, selectedEdition]);
+
   const activeRelease = useMemo(
     () =>
-      pickBestReleaseForPlatform(app.releases, selectedPlatform) ||
+      pickBestReleaseForPlatform(
+        app.releases,
+        selectedPlatform,
+        editionsForPlatform.length > 1 ? selectedEdition : null
+      ) ||
       app.releases[0] ||
       null,
-    [app.releases, selectedPlatform]
+    [app.releases, selectedPlatform, editionsForPlatform.length, selectedEdition]
   );
 
   const selectedMeta = PLATFORM_MAP[selectedPlatform] || PLATFORM_MAP.other;
   const isDetectedMatch = osReady && selectedPlatform === detectedOs;
 
   function triggerDownloadForPlatform(targetPlatform: PlatformId) {
-    const targetRelease = pickBestReleaseForPlatform(app.releases, targetPlatform);
+    const targetRelease = pickBestReleaseForPlatform(
+      app.releases,
+      targetPlatform,
+      editionsForPlatform.length > 1 ? selectedEdition : null
+    );
     if (!targetRelease) {
       onDownloadStatus?.(
         `No downloadable file uploaded yet for ${PLATFORM_MAP[targetPlatform].label}.`,
@@ -84,7 +120,6 @@ export function AppCard({
       return;
     }
 
-    // Download strictly through our own /api/download proxy (never redirects to GitHub)
     const apiUrl = `/api/download?app=${encodeURIComponent(
       app.slug
     )}&release=${encodeURIComponent(targetRelease.id)}&os=${encodeURIComponent(
@@ -94,9 +129,11 @@ export function AppCard({
 
     setJustStarted(true);
     onDownloadStatus?.(
-      `Downloading ${app.name} (${PLATFORM_MAP[targetPlatform].label} · ${formatExtLabel(
+      `Downloading ${app.name}${
+        targetRelease.edition !== "Standard" ? ` (${targetRelease.edition})` : ""
+      } · ${PLATFORM_MAP[targetPlatform].label} (${formatExtLabel(
         targetRelease.fileFormat
-      )}) via /api/download`
+      )})`
     );
     window.setTimeout(() => setJustStarted(false), 2400);
   }
@@ -126,6 +163,15 @@ export function AppCard({
               <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
                 {app.category}
               </span>
+              {app.githubSync?.enabled && (
+                <span
+                  title={`Auto-synced live from ${app.githubSync.repo}`}
+                  className="inline-flex items-center gap-0.5 rounded-full bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-cyan-400"
+                >
+                  <RefreshCw className="h-2.5 w-2.5" />
+                  Live
+                </span>
+              )}
               {app.featured && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-400">
                   <Sparkles className="h-2.5 w-2.5" />
@@ -139,6 +185,7 @@ export function AppCard({
           </div>
         </div>
 
+        {/* Platform Selector Pills */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
             <span className="apk-text-muted">Available Platforms</span>
@@ -187,8 +234,32 @@ export function AppCard({
             })}
           </div>
         </div>
+
+        {/* Multi-Edition Switcher (shown automatically when e.g. Standard + Lite exist!) */}
+        {editionsForPlatform.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="apk-text-muted text-[10px] font-bold uppercase">
+              Edition:
+            </span>
+            {editionsForPlatform.map((ed) => (
+              <button
+                key={ed}
+                type="button"
+                onClick={() => setSelectedEdition(ed)}
+                className={`cursor-pointer rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition ${
+                  selectedEdition === ed
+                    ? "border-cyan-500 bg-cyan-500/15 text-cyan-400"
+                    : "apk-inset apk-text-muted hover:text-cyan-400"
+                }`}
+              >
+                {ed}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
+      {/* Primary Download CTA + Details */}
       <div className="apk-divider space-y-2.5 border-t pt-3.5">
         {activeRelease ? (
           <button
@@ -212,10 +283,12 @@ export function AppCard({
                 {justStarted
                   ? "Download Started!"
                   : user
-                    ? `Download for ${selectedMeta.shortLabel} (${formatExtLabel(
+                    ? `Download ${
+                        editionsForPlatform.length > 1 ? `${selectedEdition} ` : ""
+                      }(${selectedMeta.shortLabel} ${formatExtLabel(
                         activeRelease.fileFormat
                       )})`
-                    : `Sign in to Download (${selectedMeta.shortLabel} ${formatExtLabel(
+                    : `Sign in (${selectedMeta.shortLabel} ${formatExtLabel(
                         activeRelease.fileFormat
                       )})`}
               </span>
@@ -226,7 +299,7 @@ export function AppCard({
           </button>
         ) : (
           <div className="apk-inset apk-text-muted rounded-2xl px-3.5 py-2.5 text-center text-xs">
-            No release files uploaded yet
+            No release files found yet
           </div>
         )}
 

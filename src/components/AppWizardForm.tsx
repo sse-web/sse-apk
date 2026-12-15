@@ -9,15 +9,16 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  Download,
   Eye,
-  FileCode2,
+  FileText,
+  Filter,
   Image as ImageIcon,
   Layers,
   Loader2,
   Lock,
   Package,
   Plus,
+  RefreshCw,
   Rocket,
   Save,
   Sparkles,
@@ -31,6 +32,7 @@ import { PlatformIcon } from "@/components/PlatformIcon";
 import {
   ALL_ARCHS,
   ALL_FILE_FORMATS,
+  DEFAULT_SYNC_FORMATS,
   PLATFORMS,
   PLATFORM_MAP,
   formatExtLabel,
@@ -40,6 +42,7 @@ import type {
   CpuArch,
   FileFormat,
   PlatformId,
+  ReleaseBuildDTO,
 } from "@/lib/types";
 
 interface EditableRelease {
@@ -48,23 +51,31 @@ interface EditableRelease {
   platform: PlatformId;
   fileFormat: FileFormat;
   arch: CpuArch;
+  edition: string;
   fileName: string;
   fileSize: string;
   sha256: string;
   minOsVersion: string;
-  changelog: string;
   isLatest: boolean;
   isPrerelease: boolean;
   downloadCount: number;
+  source: "manual" | "github";
   downloadUrl: string;
 }
 
-interface GitHubReleaseListItem {
-  tagName: string;
-  name: string;
-  prerelease: boolean;
-  publishedAt: string;
-  installableCount: number;
+interface LivePreviewResult {
+  repo: string;
+  builds: ReleaseBuildDTO[];
+  releaseNotes: Record<string, string>;
+  skippedAssets: string[];
+  detectedEditions: string[];
+  latestAllAssets: Array<{
+    name: string;
+    platform: PlatformId;
+    fileFormat: FileFormat;
+    edition: string;
+  }>;
+  totalReleasesFound: number;
 }
 
 const ACCENT_SWATCHES = [
@@ -81,10 +92,10 @@ const ACCENT_SWATCHES = [
 const QUICK_CATEGORIES = [
   "Security",
   "Study",
+  "Productivity",
   "Developer Tools",
   "Utility",
   "Gaming",
-  "Discord Bot",
   "SSE App",
 ];
 
@@ -97,6 +108,23 @@ function isValidHttpUrl(val: string): boolean {
   } catch {
     return false;
   }
+}
+
+function normalizeRepoText(raw: string): string {
+  const cleaned = (raw || "")
+    .trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "");
+  const parts = cleaned.split("/").filter(Boolean);
+  return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : "";
+}
+
+function parseKeywords(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
@@ -118,14 +146,15 @@ function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
     platform,
     fileFormat: fmt,
     arch: "universal",
+    edition: "Standard",
     fileName: `app-v1.0.0${formatExtLabel(fmt)}`,
     fileSize: "—",
     sha256: "",
     minOsVersion: "",
-    changelog: "",
     isLatest: true,
     isPrerelease: false,
     downloadCount: 0,
+    source: "manual",
     downloadUrl: "",
   };
 }
@@ -145,7 +174,7 @@ export function AppWizardForm({
   const [loadingApp, setLoadingApp] = useState(isEdit);
   const [notFound, setNotFound] = useState(false);
 
-  // Step 1: Identity & Details
+  // Step 1: Identity
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [category, setCategory] = useState("SSE App");
@@ -160,7 +189,7 @@ export function AppWizardForm({
   const [screenshotInput, setScreenshotInput] = useState("");
   const [screenshots, setScreenshots] = useState<string[]>([]);
 
-  // Step 2: Platforms & Visibility
+  // Step 2: Platforms & Storefront Visibility
   const [availablePlatforms, setAvailablePlatforms] = useState<PlatformId[]>([
     "android",
   ]);
@@ -168,28 +197,30 @@ export function AppWizardForm({
   const [featured, setFeatured] = useState(false);
   const [sortOrder, setSortOrder] = useState(100);
 
-  // Step 3: Releases & Smart GitHub Importer
-  const [releases, setReleases] = useState<EditableRelease[]>([]);
-  const [changelogPreviewIds, setChangelogPreviewIds] = useState<Set<string>>(
-    () => new Set()
-  );
-  const [ghRepoInput, setGhRepoInput] = useState("");
-  const [ghTagInput, setGhTagInput] = useState("");
-  const [ghReleasesList, setGhReleasesList] = useState<GitHubReleaseListItem[]>(
-    []
-  );
-  const [ghScannedBuilds, setGhScannedBuilds] = useState<EditableRelease[]>([]);
-  const [ghSelectedIds, setGhSelectedIds] = useState<Set<string>>(
-    () => new Set()
-  );
-  const [ghSkippedAssets, setGhSkippedAssets] = useState<string[]>([]);
-  const [ghScanning, setGhScanning] = useState(false);
+  // Step 3A: Live GitHub Releases Auto-Fetch (Zero DB Bloat!)
+  const [syncEnabled, setSyncEnabled] = useState(true);
+  const [syncRepo, setSyncRepo] = useState("");
+  const [syncIncludeRaw, setSyncIncludeRaw] = useState("");
+  const [syncExcludeRaw, setSyncExcludeRaw] = useState("");
+  const [syncFormats, setSyncFormats] = useState<FileFormat[]>([
+    ...DEFAULT_SYNC_FORMATS,
+  ]);
+  const [syncPrereleases, setSyncPrereleases] = useState(false);
+  const [syncMaxReleases, setSyncMaxReleases] = useState(5);
+  const [testingSync, setTestingSync] = useState(false);
+  const [syncPreview, setSyncPreview] = useState<LivePreviewResult | null>(null);
+
+  // Step 3B: Manual Release Files + Deduplicated Version Notes
+  const [manualReleases, setManualReleases] = useState<EditableRelease[]>([]);
+  const [releaseNotes, setReleaseNotes] = useState<Record<string, string>>({});
+  const [noteVersionDraft, setNoteVersionDraft] = useState("1.0.0");
+  const [notePreview, setNotePreview] = useState(false);
 
   const [stepNotice, setStepNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Load existing app when editing (/app/[slug]/edit)
+  // Load existing app when editing
   useEffect(() => {
     if (!isEdit || !editSlug || authLoading || !user?.isAdmin) return;
     setLoadingApp(true);
@@ -214,7 +245,6 @@ export function AppWizardForm({
         setIconSvg(found.iconSvg || "");
         setWebsiteUrl(found.websiteUrl || "");
         setGithubUrl(found.githubUrl || "");
-        setGhRepoInput(found.githubUrl || "");
         setScreenshots(found.screenshots || []);
         setAvailablePlatforms(
           found.availablePlatforms.length > 0
@@ -224,47 +254,77 @@ export function AppWizardForm({
         setPublished(found.published);
         setFeatured(found.featured);
         setSortOrder(found.sortOrder ?? 100);
-        setReleases(
-          found.releases.map((r) => ({
+        setReleaseNotes(found.releaseNotes || {});
+
+        if (found.githubSync?.enabled) {
+          setSyncEnabled(true);
+          setSyncRepo(found.githubSync.repo || found.githubUrl || "");
+          setSyncIncludeRaw((found.githubSync.includeKeywords || []).join(", "));
+          setSyncExcludeRaw((found.githubSync.excludeKeywords || []).join(", "));
+          setSyncFormats(
+            found.githubSync.includeFormats?.length > 0
+              ? found.githubSync.includeFormats
+              : [...DEFAULT_SYNC_FORMATS]
+          );
+          setSyncPrereleases(Boolean(found.githubSync.includePrereleases));
+          setSyncMaxReleases(found.githubSync.maxReleases || 5);
+        } else {
+          setSyncEnabled(false);
+          setSyncRepo(found.githubUrl || "");
+        }
+
+        const onlyManual = found.releases
+          .filter((r) => r.source !== "github")
+          .map((r) => ({
             id: r.id,
             version: r.version,
             platform: r.platform,
             fileFormat: r.fileFormat,
             arch: r.arch,
+            edition: r.edition || "Standard",
             fileName: r.fileName,
             fileSize: r.fileSize,
             sha256: r.sha256 || "",
             minOsVersion: r.minOsVersion || "",
-            changelog: r.changelog || "",
             isLatest: r.isLatest,
             isPrerelease: r.isPrerelease,
             downloadCount: r.downloadCount,
+            source: "manual" as const,
             downloadUrl: r.downloadUrl || "",
-          }))
-        );
+          }));
+        setManualReleases(onlyManual);
+        if (onlyManual[0]?.version) {
+          setNoteVersionDraft(onlyManual[0].version);
+        }
       })
       .catch(() => setSaveError("Could not load app data."))
       .finally(() => setLoadingApp(false));
   }, [isEdit, editSlug, authLoading, user]);
 
-  // Keep GitHub importer repo prefilled from Step 1
+  // Pre-fill syncRepo from Step 1 GitHub URL
   useEffect(() => {
-    if (githubUrl.trim() && !ghRepoInput.trim()) {
-      setGhRepoInput(githubUrl.trim());
+    if (githubUrl.trim() && !syncRepo.trim()) {
+      setSyncRepo(githubUrl.trim());
     }
-  }, [githubUrl, ghRepoInput]);
+  }, [githubUrl, syncRepo]);
 
   // =========================================================================
   // STRICT PER-STEP VALIDATION GATES
   // =========================================================================
   const step1Issues = useMemo(() => {
     const errs: string[] = [];
-    if (name.trim().length < 2) errs.push("App Name (at least 2 characters) is required.");
-    if (tagline.trim().length < 5) errs.push("Short Tagline (at least 5 characters) is required.");
-    if (!/^#[0-9a-fA-F]{6}$/.test(accent.trim())) errs.push("Accent colour must be a 6-digit hex code (e.g. #10b981).");
-    if (icon.trim() && !isValidHttpUrl(icon)) errs.push("Icon URL must start with https:// or http://.");
-    if (websiteUrl.trim() && !isValidHttpUrl(websiteUrl)) errs.push("Website URL must start with https:// or http://.");
-    if (githubUrl.trim() && !isValidHttpUrl(githubUrl)) errs.push("GitHub Repo URL must start with https:// or http://.");
+    if (name.trim().length < 2)
+      errs.push("App Name (at least 2 characters) is required.");
+    if (tagline.trim().length < 5)
+      errs.push("Short Tagline (at least 5 characters) is required.");
+    if (!/^#[0-9a-fA-F]{6}$/.test(accent.trim()))
+      errs.push("Accent colour must be a 6-digit hex code (e.g. #10b981).");
+    if (icon.trim() && !isValidHttpUrl(icon))
+      errs.push("Icon URL must start with https:// or http://.");
+    if (websiteUrl.trim() && !isValidHttpUrl(websiteUrl))
+      errs.push("Website URL must start with https:// or http://.");
+    if (githubUrl.trim() && !isValidHttpUrl(githubUrl))
+      errs.push("GitHub Repo URL must start with https:// or http://.");
     return errs;
   }, [name, tagline, accent, icon, websiteUrl, githubUrl]);
 
@@ -273,28 +333,47 @@ export function AppWizardForm({
   const step2Issues = useMemo(() => {
     const errs: string[] = [];
     if (availablePlatforms.length === 0) {
-      errs.push("Select at least 1 supported OS platform (Android, Windows, macOS, Linux, iOS, or Other).");
+      errs.push("Select at least 1 supported OS platform.");
     }
     return errs;
   }, [availablePlatforms]);
 
   const step2Valid = step1Valid && step2Issues.length === 0;
 
+  const normalizedSyncRepo = useMemo(
+    () => normalizeRepoText(syncRepo),
+    [syncRepo]
+  );
+
   const step3Issues = useMemo(() => {
     const errs: string[] = [];
-    if (releases.length === 0) {
-      errs.push("Add or import at least 1 downloadable release file (APK, EXE, DMG, IPA, etc.).");
-    } else {
-      releases.forEach((r, idx) => {
-        if (!r.version.trim()) errs.push(`File #${idx + 1} is missing a Version.`);
-        if (!r.fileName.trim()) errs.push(`File #${idx + 1} is missing a File Name.`);
-        if (!isValidHttpUrl(r.downloadUrl)) {
-          errs.push(`File #${idx + 1} (${r.fileName || "unnamed"}) needs a valid https:// Download URL.`);
-        }
-      });
+    const hasValidSync =
+      syncEnabled && Boolean(normalizedSyncRepo) && syncFormats.length > 0;
+
+    if (syncEnabled && !normalizedSyncRepo) {
+      errs.push(
+        "Enter a valid GitHub repository (owner/repo) for Live Auto-Fetch, or switch Auto-Fetch off."
+      );
+    }
+    if (syncEnabled && syncFormats.length === 0) {
+      errs.push("Select at least 1 allowed file format (e.g. .apk) for Auto-Fetch.");
+    }
+
+    manualReleases.forEach((r, idx) => {
+      if (!r.version.trim()) errs.push(`Manual File #${idx + 1} needs a Version.`);
+      if (!r.fileName.trim()) errs.push(`Manual File #${idx + 1} needs a File Name.`);
+      if (!isValidHttpUrl(r.downloadUrl)) {
+        errs.push(`Manual File #${idx + 1} needs a valid https:// Download URL.`);
+      }
+    });
+
+    if (!hasValidSync && manualReleases.length === 0) {
+      errs.push(
+        "Enable Live GitHub Auto-Fetch (with owner/repo) OR add at least 1 manual release file."
+      );
     }
     return errs;
-  }, [releases]);
+  }, [syncEnabled, normalizedSyncRepo, syncFormats.length, manualReleases]);
 
   const step3Valid = step2Valid && step3Issues.length === 0;
 
@@ -313,13 +392,9 @@ export function AppWizardForm({
       return;
     }
     if (target > maxUnlockedStep) {
-      if (maxUnlockedStep === 1) {
-        setStepNotice(step1Issues[0] || "Complete Step 1 before continuing.");
-      } else if (maxUnlockedStep === 2) {
-        setStepNotice(step2Issues[0] || "Complete Step 2 before continuing.");
-      } else if (maxUnlockedStep === 3) {
-        setStepNotice(step3Issues[0] || "Complete Step 3 before continuing.");
-      }
+      if (maxUnlockedStep === 1) setStepNotice(step1Issues[0]);
+      else if (maxUnlockedStep === 2) setStepNotice(step2Issues[0]);
+      else if (maxUnlockedStep === 3) setStepNotice(step3Issues[0]);
       return;
     }
     setStep(target);
@@ -328,22 +403,13 @@ export function AppWizardForm({
   function handleNext() {
     setStepNotice(null);
     if (step === 1) {
-      if (!step1Valid) {
-        setStepNotice(step1Issues[0]);
-        return;
-      }
+      if (!step1Valid) return setStepNotice(step1Issues[0]);
       setStep(2);
     } else if (step === 2) {
-      if (!step2Valid) {
-        setStepNotice(step2Issues[0]);
-        return;
-      }
+      if (!step2Valid) return setStepNotice(step2Issues[0]);
       setStep(3);
     } else if (step === 3) {
-      if (!step3Valid) {
-        setStepNotice(step3Issues[0]);
-        return;
-      }
+      if (!step3Valid) return setStepNotice(step3Issues[0]);
       setStep(4);
     }
   }
@@ -351,6 +417,12 @@ export function AppWizardForm({
   function togglePlatform(plat: PlatformId) {
     setAvailablePlatforms((prev) =>
       prev.includes(plat) ? prev.filter((p) => p !== plat) : [...prev, plat]
+    );
+  }
+
+  function toggleSyncFormat(fmt: FileFormat) {
+    setSyncFormats((prev) =>
+      prev.includes(fmt) ? prev.filter((f) => f !== fmt) : [...prev, fmt]
     );
   }
 
@@ -372,33 +444,29 @@ export function AppWizardForm({
     setStepNotice(null);
   }
 
-  function updateRelease(idx: number, patch: Partial<EditableRelease>) {
-    setReleases((prev) =>
+  function updateManualRelease(idx: number, patch: Partial<EditableRelease>) {
+    setManualReleases((prev) =>
       prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
     );
   }
 
-  function toggleChangelogPreview(id: string) {
-    setChangelogPreviewIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function scanGitHubRelease(tagOverride?: string) {
-    const repo = (ghRepoInput || githubUrl).trim();
-    if (!repo) {
-      setStepNotice("Enter a GitHub repository (e.g. sse-web/sse-vault) first.");
+  async function testLiveGitHubSync() {
+    if (!normalizedSyncRepo) {
+      setStepNotice("Enter a GitHub repo as owner/repo (e.g. sse-web/focusflow) first.");
       return;
     }
-    setGhScanning(true);
+    setTestingSync(true);
     setStepNotice(null);
     try {
-      const qs = new URLSearchParams({ repo });
-      const chosenTag = tagOverride !== undefined ? tagOverride : ghTagInput;
-      if (chosenTag.trim()) qs.set("tag", chosenTag.trim());
+      const qs = new URLSearchParams({
+        repo: normalizedSyncRepo,
+        formats: syncFormats.join(","),
+        maxReleases: String(syncMaxReleases),
+        refresh: "1",
+      });
+      if (syncIncludeRaw.trim()) qs.set("include", syncIncludeRaw.trim());
+      if (syncExcludeRaw.trim()) qs.set("exclude", syncExcludeRaw.trim());
+      if (syncPrereleases) qs.set("prereleases", "1");
 
       const res = await fetch(`/api/admin/github-release?${qs.toString()}`, {
         cache: "no-store",
@@ -406,65 +474,48 @@ export function AppWizardForm({
       });
       const j = await res.json();
       if (!res.ok) {
-        setStepNotice(j.error || "Could not scan GitHub release.");
+        setStepNotice(j.error || "Could not preview GitHub releases.");
         return;
       }
-      const foundBuilds = ((j.builds || []) as EditableRelease[]).map((b) => ({
-        ...b,
-        sha256: b.sha256 || "",
-        minOsVersion: b.minOsVersion || "",
-      }));
-      setGhReleasesList((j.availableReleases || []) as GitHubReleaseListItem[]);
-      setGhTagInput(String(j.tagName || ""));
-      setGhScannedBuilds(foundBuilds);
-      setGhSkippedAssets((j.skippedAssets || []) as string[]);
-      // Auto-select builds matching the platforms chosen in Step 2 (or all if none match)
-      const matchingIds = foundBuilds
-        .filter((b) => availablePlatforms.includes(b.platform))
-        .map((b) => b.id);
-      setGhSelectedIds(
-        new Set(matchingIds.length > 0 ? matchingIds : foundBuilds.map((b) => b.id))
+      setSyncPreview(j as LivePreviewResult);
+
+      // Auto-add any platforms discovered in the matched builds
+      const foundPlats = ((j.builds || []) as ReleaseBuildDTO[]).map(
+        (b) => b.platform
       );
-      if (foundBuilds.length === 0) {
-        setStepNotice(
-          `No installable APK/EXE/DMG/IPA/Linux files found in ${j.tagName}.`
+      if (foundPlats.length > 0) {
+        setAvailablePlatforms((prev) =>
+          Array.from(new Set([...prev, ...foundPlats]))
         );
       }
     } catch {
-      setStepNotice("Network error reaching GitHub release importer.");
+      setStepNotice("Network error while testing GitHub Auto-Fetch.");
     } finally {
-      setGhScanning(false);
+      setTestingSync(false);
     }
-  }
-
-  function applySelectedGitHubBuilds() {
-    const picked = ghScannedBuilds.filter((b) => ghSelectedIds.has(b.id));
-    if (picked.length === 0) {
-      setStepNotice("Check at least 1 asset to import.");
-      return;
-    }
-    setReleases((prev) => {
-      const existingUrls = new Set(prev.map((r) => r.downloadUrl.trim()));
-      const fresh = picked.filter((b) => !existingUrls.has(b.downloadUrl.trim()));
-      return [...fresh, ...prev];
-    });
-    const nextPlats = Array.from(
-      new Set([...availablePlatforms, ...picked.map((b) => b.platform)])
-    );
-    setAvailablePlatforms(nextPlats);
-    setGhScannedBuilds([]);
-    setGhSelectedIds(new Set());
-    setStepNotice(null);
   }
 
   async function handlePublish() {
     if (!step3Valid) {
-      setSaveError("Please complete all required steps before publishing.");
+      setSaveError("Complete all required steps before publishing.");
       return;
     }
     setSaving(true);
     setSaveError(null);
     try {
+      const githubSyncPayload =
+        syncEnabled && normalizedSyncRepo
+          ? {
+              enabled: true,
+              repo: normalizedSyncRepo,
+              includeKeywords: parseKeywords(syncIncludeRaw),
+              excludeKeywords: parseKeywords(syncExcludeRaw),
+              includeFormats: syncFormats,
+              includePrereleases: syncPrereleases,
+              maxReleases: syncMaxReleases,
+            }
+          : null;
+
       const res = await fetch("/api/admin/apps", {
         method: isEdit ? "PATCH" : "POST",
         credentials: "include",
@@ -479,13 +530,19 @@ export function AppWizardForm({
           icon: icon.trim(),
           iconSvg: iconSvg.trim(),
           websiteUrl: websiteUrl.trim(),
-          githubUrl: githubUrl.trim(),
+          githubUrl:
+            githubUrl.trim() ||
+            (normalizedSyncRepo ? `https://github.com/${normalizedSyncRepo}` : ""),
           screenshots,
+          githubSync: githubSyncPayload,
+          releaseNotes,
           availablePlatforms,
-          releases: releases.map((r) => ({
+          releases: manualReleases.map((r) => ({
             ...r,
             sha256: r.sha256.trim() || null,
             minOsVersion: r.minOsVersion.trim() || null,
+            changelog: "",
+            source: "manual",
           })),
           published,
           featured,
@@ -579,8 +636,8 @@ export function AppWizardForm({
     },
     {
       num: 3,
-      title: "Files & Releases",
-      subtitle: "Import or Add URLs",
+      title: "Auto-Fetch / Files",
+      subtitle: "GitHub Live Sync",
       done: step3Valid && step > 3,
       locked: !step2Valid,
     },
@@ -595,7 +652,6 @@ export function AppWizardForm({
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link
@@ -614,7 +670,7 @@ export function AppWizardForm({
         </div>
       </div>
 
-      {/* Interactive Locked 4-Step Progress Bar */}
+      {/* Locked 4-Step Progress Bar */}
       <div className="apk-card rounded-3xl p-3 sm:p-4">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {stepsMeta.map((s) => {
@@ -629,7 +685,7 @@ export function AppWizardForm({
                   active
                     ? "border-emerald-500 bg-emerald-500/15"
                     : s.done
-                      ? "border-emerald-500/35 bg-emerald-500/8 hover:border-emerald-500/60"
+                      ? "cursor-pointer border-emerald-500/35 bg-emerald-500/8 hover:border-emerald-500/60"
                       : s.locked
                         ? "apk-inset cursor-not-allowed opacity-50"
                         : "apk-inset cursor-pointer hover:border-emerald-500/45"
@@ -666,7 +722,6 @@ export function AppWizardForm({
         </div>
       </div>
 
-      {/* Inline Validation / Error Banner */}
       {(stepNotice || saveError) && (
         <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs font-semibold text-rose-400">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -674,7 +729,7 @@ export function AppWizardForm({
         </div>
       )}
 
-      {/* ==================== STEP 1: APP IDENTITY & DETAILS ==================== */}
+      {/* ==================== STEP 1: IDENTITY ==================== */}
       {step === 1 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
@@ -685,7 +740,10 @@ export function AppWizardForm({
               App Identity, Branding &amp; Description
             </h2>
             <p className="apk-text-muted mt-0.5 text-xs">
-              Complete the required fields (*) to unlock Step 2.
+              Complete the required fields (*) to unlock Step 2. Tip: you can
+              add <strong>FocusFlow</strong> and <strong>FocusFlow Lite</strong>{" "}
+              as separate apps pointing to the same GitHub repo using filters in
+              Step 3!
             </p>
           </div>
 
@@ -697,7 +755,7 @@ export function AppWizardForm({
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. SSE Vault"
+                placeholder="e.g. FocusFlow or FocusFlow Lite"
                 className="apk-input w-full rounded-xl px-3.5 py-2.5 text-xs font-semibold"
               />
             </div>
@@ -710,7 +768,7 @@ export function AppWizardForm({
                 disabled={isEdit}
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                placeholder="sse-vault"
+                placeholder="focusflow-lite"
                 className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs disabled:opacity-55"
               />
             </div>
@@ -722,7 +780,7 @@ export function AppWizardForm({
               <input
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                placeholder="Security"
+                placeholder="Productivity"
                 className="apk-input w-full rounded-xl px-3.5 py-2.5 text-xs font-semibold"
               />
             </div>
@@ -750,22 +808,21 @@ export function AppWizardForm({
 
           <div>
             <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
-              Short Tagline * (shown on Storefront cards)
+              Short Tagline *
             </label>
             <input
               maxLength={160}
               value={tagline}
               onChange={(e) => setTagline(e.target.value)}
-              placeholder="e.g. Encrypted password manager, TOTP authenticator & Android Autofill."
+              placeholder="e.g. Distraction-free focus timer, blocker & study task tracker."
               className="apk-input w-full rounded-xl px-3.5 py-2.5 text-xs"
             />
           </div>
 
-          {/* Markdown Description with Live Shiki Preview */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="apk-text-secondary text-xs font-bold">
-                Full Description (Supports Markdown &amp; Shiki Code Blocks)
+                Full Description (Markdown + Shiki Code Blocks)
               </label>
               <div className="apk-inset inline-flex rounded-xl p-0.5 text-[10px] font-bold">
                 <button
@@ -798,20 +855,19 @@ export function AppWizardForm({
                 rows={4}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Write a detailed overview using Markdown headings, bullet lists, or ```bash code blocks..."
+                placeholder="Write features, requirements, or install instructions in Markdown..."
                 className="apk-input w-full resize-y rounded-2xl px-3.5 py-2.5 font-mono text-xs leading-relaxed"
               />
             ) : (
               <div className="apk-inset min-h-28 rounded-2xl p-4">
                 <MarkdownViewer
                   content={description}
-                  emptyText="Nothing written yet — switch to Write to enter a Markdown description."
+                  emptyText="Nothing written yet."
                 />
               </div>
             )}
           </div>
 
-          {/* Icon + Accent Picker */}
           <div className="apk-inset grid grid-cols-1 gap-4 rounded-2xl p-4 sm:grid-cols-12">
             <div className="flex items-center gap-3 sm:col-span-4">
               <AppIconBadge
@@ -862,13 +918,12 @@ export function AppWizardForm({
               <input
                 value={iconSvg}
                 onChange={(e) => setIconSvg(e.target.value)}
-                placeholder="Or paste raw <svg viewBox='0 0 24 24'>...</svg> markup (optional)"
+                placeholder="Or paste raw <svg viewBox='0 0 24 24'>...</svg> (optional)"
                 className="apk-input w-full rounded-xl px-3 py-2 font-mono text-[11px]"
               />
             </div>
           </div>
 
-          {/* Website, GitHub & Screenshots */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
               <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
@@ -877,18 +932,18 @@ export function AppWizardForm({
               <input
                 value={websiteUrl}
                 onChange={(e) => setWebsiteUrl(e.target.value)}
-                placeholder="https://sse-vault-app.vercel.app"
+                placeholder="https://..."
                 className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
               />
             </div>
             <div>
               <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
-                GitHub Repository URL (optional — pre-fills Step 3 Importer)
+                GitHub Repo URL (pre-fills Step 3 Live Auto-Fetch)
               </label>
               <input
                 value={githubUrl}
                 onChange={(e) => setGithubUrl(e.target.value)}
-                placeholder="https://github.com/sse-web/sse-vault"
+                placeholder="https://github.com/sse-web/focusflow"
                 className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
               />
             </div>
@@ -897,7 +952,7 @@ export function AppWizardForm({
           <div className="space-y-2">
             <label className="apk-text-secondary flex items-center gap-1.5 text-xs font-bold">
               <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
-              App Screenshots (optional, up to 6 image URLs)
+              App Screenshots (optional, up to 6 URLs)
             </label>
             <div className="flex gap-2">
               <input
@@ -946,7 +1001,7 @@ export function AppWizardForm({
         </section>
       )}
 
-      {/* ==================== STEP 2: SUPPORTED PLATFORMS ==================== */}
+      {/* ==================== STEP 2: PLATFORMS ==================== */}
       {step === 2 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
@@ -1047,7 +1102,7 @@ export function AppWizardForm({
         </section>
       )}
 
-      {/* ==================== STEP 3: FILES & SMART GITHUB IMPORTER ==================== */}
+      {/* ==================== STEP 3: LIVE AUTO-FETCH & MANUAL FILES ==================== */}
       {step === 3 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
@@ -1055,260 +1110,340 @@ export function AppWizardForm({
               Step 3 of 4
             </div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
-              Release Files &amp; Smart GitHub Asset Importer
+              Live GitHub Releases Auto-Fetch &amp; Asset Filters
             </h2>
             <p className="apk-text-muted mt-0.5 text-xs">
-              Add at least 1 valid downloadable build (APK, EXE, DMG, AppImage,
-              IPA, ZIP) to unlock Step 4. Downloads are proxied securely via{" "}
-              <code>/api/download</code>.
+              Connect your GitHub repository so APKs, EXEs, DMGs, and IPAs are{" "}
+              <strong>auto-fetched live</strong> with zero MongoDB bloat and no
+              duplicated changelogs.
             </p>
           </div>
 
-          {/* Filtered GitHub Release Importer */}
-          <div className="apk-inset space-y-3 rounded-2xl border-sky-500/30 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="apk-text-primary flex items-center gap-2 text-xs font-extrabold">
-                <Sparkles className="h-4 w-4 text-sky-400" />
-                Smart GitHub Releases Importer (Auto-filters APK, EXE, IPA, DMG, Linux)
-              </div>
-              <span className="apk-text-muted text-[10px]">
-                Ignores .blockmap, .yml, .sha256 &amp; junk files automatically
+          {/* Live GitHub Auto-Fetch Card */}
+          <div className="apk-inset space-y-4 rounded-2xl border-cyan-500/35 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="apk-text-primary flex cursor-pointer items-center gap-2.5 text-sm font-black">
+                <input
+                  type="checkbox"
+                  checked={syncEnabled}
+                  onChange={(e) => setSyncEnabled(e.target.checked)}
+                  className="h-4.5 w-4.5 accent-emerald-500"
+                />
+                <RefreshCw className="h-4 w-4 text-cyan-400" />
+                Enable Live Auto-Fetch from GitHub Releases (Recommended)
+              </label>
+              <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-cyan-400">
+                Zero DB Bloat · ETag Cached
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-              <input
-                value={ghRepoInput}
-                onChange={(e) => setGhRepoInput(e.target.value)}
-                placeholder="owner/repo (e.g. sse-web/sse-vault)"
-                className="apk-input rounded-xl px-3 py-2 font-mono text-xs sm:col-span-6"
-              />
-              {ghReleasesList.length > 0 ? (
-                <div className="sm:col-span-3">
-                  <CustomSelect
-                    value={ghTagInput}
-                    onChange={(nextTag) => {
-                      setGhTagInput(nextTag);
-                      void scanGitHubRelease(nextTag);
-                    }}
-                    options={ghReleasesList.map((r) => ({
-                      value: r.tagName,
-                      label: `${r.tagName} (${r.installableCount} files)`,
-                    }))}
-                  />
+            {syncEnabled && (
+              <div className="space-y-4 pt-1">
+                {/* Multi-App / FocusFlow + FocusFlow Lite Tip */}
+                <div className="apk-card rounded-xl border-emerald-500/25 p-3 text-[11px] leading-relaxed">
+                  <div className="flex items-center gap-1.5 font-extrabold text-emerald-400">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Have 2 APKs in 1 Release (e.g. FocusFlow &amp; FocusFlow Lite + .apk &amp; .aab)?
+                  </div>
+                  <p className="apk-text-muted mt-1">
+                    • To list them as <strong>separate apps</strong>: create{" "}
+                    <em>FocusFlow</em> with{" "}
+                    <code className="text-amber-400">Exclude: lite</code> and{" "}
+                    <em>FocusFlow Lite</em> with{" "}
+                    <code className="text-emerald-400">Include: lite</code>.
+                    <br />• To keep <strong>both in 1 app</strong>: leave
+                    Include/Exclude blank — SSE APK auto-tags them as{" "}
+                    <strong>Standard</strong> &amp; <strong>Lite</strong>{" "}
+                    editions with Edition filter pills!
+                    <br />• <code>.aab</code> (Play Store bundle) is{" "}
+                    <strong>off by default</strong> so users only get directly
+                    installable <code>.apk</code> files.
+                  </p>
                 </div>
-              ) : (
-                <input
-                  value={ghTagInput}
-                  onChange={(e) => setGhTagInput(e.target.value)}
-                  placeholder="Tag (blank = latest)"
-                  className="apk-input rounded-xl px-3 py-2 font-mono text-xs sm:col-span-3"
-                />
-              )}
-              <button
-                type="button"
-                disabled={ghScanning}
-                onClick={() => void scanGitHubRelease()}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-sky-500 disabled:opacity-45 sm:col-span-3"
-              >
-                {ghScanning ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                {ghScanning ? "Scanning..." : "Scan Assets"}
-              </button>
-            </div>
 
-            {/* Selective Asset Picker */}
-            {ghScannedBuilds.length > 0 && (
-              <div className="apk-card space-y-3 rounded-2xl p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="apk-text-primary font-extrabold">
-                    Pick Installable Assets to Import ({ghSelectedIds.size}/
-                    {ghScannedBuilds.length} selected)
-                  </span>
-                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setGhSelectedIds(
-                          new Set(ghScannedBuilds.map((b) => b.id))
+                {/* Repo + Max Releases + Prereleases */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-6">
+                    <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                      GitHub Repository (owner/repo) *
+                    </label>
+                    <input
+                      value={syncRepo}
+                      onChange={(e) => setSyncRepo(e.target.value)}
+                      placeholder="e.g. sse-web/focusflow"
+                      className="apk-input w-full rounded-xl px-3.5 py-2 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                      Max Releases to Fetch
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={syncMaxReleases}
+                      onChange={(e) =>
+                        setSyncMaxReleases(
+                          Math.max(1, Math.min(12, Number(e.target.value) || 5))
                         )
                       }
-                      className="apk-inset apk-text-secondary cursor-pointer rounded-lg px-2 py-1 hover:text-emerald-400"
-                    >
-                      Select All
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setGhSelectedIds(
-                          new Set(
-                            ghScannedBuilds
-                              .filter((b) => b.fileFormat === "apk")
-                              .map((b) => b.id)
-                          )
-                        )
-                      }
-                      className="apk-inset apk-text-secondary cursor-pointer rounded-lg px-2 py-1 hover:text-emerald-400"
-                    >
-                      Only .apk
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setGhSelectedIds(
-                          new Set(
-                            ghScannedBuilds
-                              .filter((b) =>
-                                availablePlatforms.includes(b.platform)
-                              )
-                              .map((b) => b.id)
-                          )
-                        )
-                      }
-                      className="apk-inset apk-text-secondary cursor-pointer rounded-lg px-2 py-1 hover:text-emerald-400"
-                    >
-                      Match Step 2 OS
-                    </button>
+                      className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex items-end pb-2 sm:col-span-3">
+                    <label className="apk-text-secondary flex cursor-pointer items-center gap-2 text-xs font-bold">
+                      <input
+                        type="checkbox"
+                        checked={syncPrereleases}
+                        onChange={(e) => setSyncPrereleases(e.target.checked)}
+                        className="h-4 w-4 accent-amber-500"
+                      />
+                      Include Pre-releases
+                    </label>
                   </div>
                 </div>
 
+                {/* Filename Include / Exclude Keyword Filters */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="apk-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
+                      <Filter className="h-3 w-3 text-emerald-400" />
+                      Include Only Filenames Containing (optional)
+                    </label>
+                    <input
+                      value={syncIncludeRaw}
+                      onChange={(e) => setSyncIncludeRaw(e.target.value)}
+                      placeholder="e.g. lite  (comma separated)"
+                      className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="apk-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
+                      <Filter className="h-3 w-3 text-amber-400" />
+                      Exclude Filenames Containing (optional)
+                    </label>
+                    <input
+                      value={syncExcludeRaw}
+                      onChange={(e) => setSyncExcludeRaw(e.target.value)}
+                      placeholder="e.g. lite, debug  (comma separated)"
+                      className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Allowed File Formats Checkboxes */}
                 <div className="space-y-1.5">
-                  {ghScannedBuilds.map((b) => {
-                    const checked = ghSelectedIds.has(b.id);
-                    return (
-                      <label
-                        key={b.id}
-                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
-                          checked
-                            ? "border-emerald-500/45 bg-emerald-500/10"
-                            : "apk-inset opacity-75"
-                        }`}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="apk-text-secondary text-xs font-bold">
+                      Allowed File Formats (unchecked formats like .aab are skipped)
+                    </label>
+                    <div className="flex gap-1.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setSyncFormats(["apk"])}
+                        className="apk-card apk-text-secondary cursor-pointer rounded-lg px-2 py-0.5 hover:text-emerald-400"
                       >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setGhSelectedIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(b.id)) next.delete(b.id);
-                                else next.add(b.id);
-                                return next;
-                              })
-                            }
-                            className="h-4 w-4 shrink-0 accent-emerald-500"
-                          />
-                          <PlatformIcon
-                            platform={b.platform}
-                            className="h-4 w-4 shrink-0 text-emerald-400"
-                          />
-                          <span className="apk-text-primary truncate font-mono text-[11px] font-bold">
-                            {b.fileName}
-                          </span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px]">
-                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-400">
-                            {formatExtLabel(b.fileFormat)}
-                          </span>
-                          <span className="apk-text-muted">{b.fileSize}</span>
-                        </span>
-                      </label>
-                    );
-                  })}
+                        Only .apk
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSyncFormats([...DEFAULT_SYNC_FORMATS])}
+                        className="apk-card apk-text-secondary cursor-pointer rounded-lg px-2 py-0.5 hover:text-emerald-400"
+                      >
+                        Direct Installable (No .aab)
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_FILE_FORMATS.filter((f) => f.value !== "other").map(
+                      (fmt) => {
+                        const active = syncFormats.includes(fmt.value);
+                        return (
+                          <button
+                            key={fmt.value}
+                            type="button"
+                            onClick={() => toggleSyncFormat(fmt.value)}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                              active
+                                ? fmt.value === "aab"
+                                  ? "border-amber-500 bg-amber-500/15 text-amber-400"
+                                  : "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                                : "apk-card apk-text-muted opacity-65 hover:opacity-100"
+                            }`}
+                          >
+                            <span>{formatExtLabel(fmt.value)}</span>
+                            {active && <Check className="h-3 w-3" />}
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
                 </div>
 
-                {ghSkippedAssets.length > 0 && (
-                  <p className="apk-text-muted text-[10px]">
-                    Filtered out {ghSkippedAssets.length} non-installable file(s):{" "}
-                    {ghSkippedAssets.slice(0, 4).join(", ")}
-                    {ghSkippedAssets.length > 4 ? "..." : ""}
-                  </p>
+                {/* Test & Live Preview Button */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="apk-text-muted font-mono text-[11px]">
+                    {normalizedSyncRepo
+                      ? `Will auto-fetch live from github.com/${normalizedSyncRepo}`
+                      : "Enter owner/repo above to test"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={testingSync || !normalizedSyncRepo}
+                    onClick={() => void testLiveGitHubSync()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-cyan-500 disabled:opacity-45"
+                  >
+                    {testingSync ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    {testingSync ? "Fetching..." : "Test & Preview Live Match"}
+                  </button>
+                </div>
+
+                {/* Live Sync Test Results */}
+                {syncPreview && (
+                  <div className="apk-card space-y-3 rounded-2xl border-emerald-500/35 p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-emerald-400">
+                        Matched {syncPreview.builds.length} file(s) across{" "}
+                        {Object.keys(syncPreview.releaseNotes).length || 1}{" "}
+                        release(s)
+                      </span>
+                      {syncPreview.detectedEditions.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {syncPreview.detectedEditions.map((ed) => (
+                            <span
+                              key={ed}
+                              className="rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-400"
+                            >
+                              Edition: {ed}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {syncPreview.builds.length > 0 ? (
+                      <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                        {syncPreview.builds.map((b) => (
+                          <div
+                            key={b.id}
+                            className="apk-inset flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 font-mono text-[11px]"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <PlatformIcon
+                                platform={b.platform}
+                                className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                              />
+                              <span className="apk-text-primary truncate font-bold">
+                                {b.fileName}
+                              </span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                              {b.edition !== "Standard" && (
+                                <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-bold text-cyan-400">
+                                  {b.edition}
+                                </span>
+                              )}
+                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-400">
+                                {formatExtLabel(b.fileFormat)}
+                              </span>
+                              <span className="apk-text-muted">
+                                v{b.version} · {b.fileSize}
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-amber-400">
+                        No files matched your current Include/Exclude or Format
+                        filters. Adjust the filters above and test again.
+                      </div>
+                    )}
+
+                    {syncPreview.skippedAssets.length > 0 && (
+                      <div className="apk-text-muted text-[10px]">
+                        Skipped {syncPreview.skippedAssets.length} file(s):{" "}
+                        {syncPreview.skippedAssets.slice(0, 6).join(", ")}
+                        {syncPreview.skippedAssets.length > 6 ? "..." : ""}
+                      </div>
+                    )}
+                  </div>
                 )}
-
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setGhScannedBuilds([])}
-                    className="apk-inset apk-text-secondary cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold"
-                  >
-                    Dismiss
-                  </button>
-                  <button
-                    type="button"
-                    disabled={ghSelectedIds.size === 0}
-                    onClick={applySelectedGitHubBuilds}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-500 disabled:opacity-45"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    Import {ghSelectedIds.size} Selected File
-                    {ghSelectedIds.size === 1 ? "" : "s"}
-                  </button>
-                </div>
               </div>
             )}
           </div>
 
-          {/* Manual Build Cards */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="apk-text-primary text-xs font-extrabold uppercase tracking-wider">
-              Configured Download Files ({releases.length})
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {availablePlatforms.slice(0, 4).map((plat) => (
-                <button
-                  key={plat}
-                  type="button"
-                  onClick={() =>
-                    setReleases((prev) => [...prev, createEmptyRelease(plat)])
-                  }
-                  className="apk-inset apk-text-primary inline-flex cursor-pointer items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold hover:border-emerald-500"
-                >
-                  <Plus className="h-3 w-3 text-emerald-400" />
-                  Add {PLATFORM_MAP[plat].shortLabel} File
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {releases.length === 0 ? (
-            <div className="apk-inset rounded-2xl border-dashed p-8 text-center">
-              <Package className="mx-auto h-8 w-8 text-emerald-400" />
-              <div className="apk-text-primary mt-2 text-xs font-extrabold">
-                No downloadable files added yet
+          {/* Optional Manual Direct Files Section */}
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="apk-text-primary text-xs font-extrabold uppercase tracking-wider">
+                  Manual Direct Files (Optional · {manualReleases.length})
+                </div>
+                <p className="apk-text-muted text-[11px]">
+                  Add direct file URLs hosted outside GitHub Releases (e.g.
+                  Cloudflare R2, CDN, Drive) or when Auto-Fetch is turned off.
+                </p>
               </div>
-              <p className="apk-text-muted mt-1 text-[11px]">
-                Use the Smart GitHub Importer above or click an &ldquo;Add
-                File&rdquo; button to attach an APK, EXE, DMG, AppImage, or IPA.
-              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {availablePlatforms.slice(0, 4).map((plat) => (
+                  <button
+                    key={plat}
+                    type="button"
+                    onClick={() =>
+                      setManualReleases((prev) => [
+                        ...prev,
+                        createEmptyRelease(plat),
+                      ])
+                    }
+                    className="apk-inset apk-text-primary inline-flex cursor-pointer items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold hover:border-emerald-500"
+                  >
+                    <Plus className="h-3 w-3 text-emerald-400" />
+                    Add {PLATFORM_MAP[plat].shortLabel}
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : (
-            <div className="space-y-3.5">
-              {releases.map((rel, idx) => {
-                const isPreview = changelogPreviewIds.has(rel.id);
-                const validUrl = isValidHttpUrl(rel.downloadUrl);
-                return (
+
+            {manualReleases.length === 0 && !syncEnabled && (
+              <div className="apk-inset rounded-2xl border-dashed p-8 text-center">
+                <Package className="mx-auto h-8 w-8 text-emerald-400" />
+                <div className="apk-text-primary mt-2 text-xs font-extrabold">
+                  No manual files added yet
+                </div>
+                <p className="apk-text-muted mt-1 text-[11px]">
+                  Enable Live GitHub Auto-Fetch above or add at least 1 manual
+                  download file.
+                </p>
+              </div>
+            )}
+
+            {manualReleases.length > 0 && (
+              <div className="space-y-3">
+                {manualReleases.map((rel, idx) => (
                   <div
                     key={rel.id}
-                    className={`apk-inset space-y-3 rounded-2xl p-4 ${
-                      !validUrl ? "border-amber-500/40" : ""
-                    }`}
+                    className="apk-inset space-y-3 rounded-2xl p-4"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="apk-text-primary inline-flex items-center gap-2 text-xs font-extrabold">
                         <PlatformIcon
                           platform={rel.platform}
                           className="h-4 w-4 text-emerald-400"
                         />
-                        File #{idx + 1} · {PLATFORM_MAP[rel.platform].label} (
+                        Manual File #{idx + 1} ·{" "}
+                        {PLATFORM_MAP[rel.platform].label} (
                         {formatExtLabel(rel.fileFormat)})
                       </span>
                       <button
                         type="button"
                         onClick={() =>
-                          setReleases((prev) =>
+                          setManualReleases((prev) =>
                             prev.filter((_, i) => i !== idx)
                           )
                         }
@@ -1318,41 +1453,58 @@ export function AppWizardForm({
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
                       <div>
                         <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                          OS Platform
+                          OS
                         </label>
                         <CustomSelect
                           value={rel.platform}
                           onChange={(v) =>
-                            updateRelease(idx, { platform: v as PlatformId })
+                            updateManualRelease(idx, {
+                              platform: v as PlatformId,
+                            })
                           }
                           options={platformSelectOptions}
                         />
                       </div>
                       <div>
                         <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                          File Format
+                          Format
                         </label>
                         <CustomSelect
                           value={rel.fileFormat}
                           onChange={(v) =>
-                            updateRelease(idx, { fileFormat: v as FileFormat })
+                            updateManualRelease(idx, {
+                              fileFormat: v as FileFormat,
+                            })
                           }
                           options={ALL_FILE_FORMATS}
                         />
                       </div>
                       <div>
                         <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                          Architecture
+                          Arch
                         </label>
                         <CustomSelect
                           value={rel.arch}
                           onChange={(v) =>
-                            updateRelease(idx, { arch: v as CpuArch })
+                            updateManualRelease(idx, { arch: v as CpuArch })
                           }
                           options={ALL_ARCHS}
+                        />
+                      </div>
+                      <div>
+                        <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
+                          Edition
+                        </label>
+                        <input
+                          value={rel.edition}
+                          onChange={(e) =>
+                            updateManualRelease(idx, { edition: e.target.value })
+                          }
+                          placeholder="Standard / Lite"
+                          className="apk-input w-full rounded-xl px-3 py-2 text-xs"
                         />
                       </div>
                       <div>
@@ -1362,7 +1514,7 @@ export function AppWizardForm({
                         <input
                           value={rel.version}
                           onChange={(e) =>
-                            updateRelease(idx, { version: e.target.value })
+                            updateManualRelease(idx, { version: e.target.value })
                           }
                           placeholder="1.0.0"
                           className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
@@ -1371,148 +1523,100 @@ export function AppWizardForm({
                     </div>
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      <div>
-                        <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                          File Name *
-                        </label>
-                        <input
-                          value={rel.fileName}
-                          onChange={(e) =>
-                            updateRelease(idx, { fileName: e.target.value })
-                          }
-                          placeholder="sse-vault-v3.0.0.apk"
-                          className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                          File Size
-                        </label>
-                        <input
-                          value={rel.fileSize}
-                          onChange={(e) =>
-                            updateRelease(idx, { fileSize: e.target.value })
-                          }
-                          placeholder="42.8 MB"
-                          className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                          Min OS Requirement
-                        </label>
-                        <input
-                          value={rel.minOsVersion}
-                          onChange={(e) =>
-                            updateRelease(idx, { minOsVersion: e.target.value })
-                          }
-                          placeholder="Android 10+ / Windows 10+"
-                          className="apk-input w-full rounded-xl px-3 py-2 text-xs"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="apk-text-muted mb-1 block text-[10px] font-bold uppercase">
-                        Upstream File URL * (Proxied through /api/download)
-                      </label>
                       <input
-                        value={rel.downloadUrl}
+                        value={rel.fileName}
                         onChange={(e) =>
-                          updateRelease(idx, { downloadUrl: e.target.value })
+                          updateManualRelease(idx, { fileName: e.target.value })
                         }
-                        placeholder="https://github.com/.../releases/download/v1.0.0/app.apk"
-                        className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                        placeholder="focusflow-v1.0.0.apk"
+                        className="apk-input rounded-xl px-3 py-2 font-mono text-xs"
                       />
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-center">
+                      <input
+                        value={rel.fileSize}
+                        onChange={(e) =>
+                          updateManualRelease(idx, { fileSize: e.target.value })
+                        }
+                        placeholder="File Size (e.g. 28.4 MB)"
+                        className="apk-input rounded-xl px-3 py-2 font-mono text-xs"
+                      />
                       <input
                         value={rel.sha256}
                         onChange={(e) =>
-                          updateRelease(idx, { sha256: e.target.value })
+                          updateManualRelease(idx, { sha256: e.target.value })
                         }
-                        placeholder="Optional SHA-256 checksum"
-                        className="apk-input rounded-xl px-3 py-2 font-mono text-xs sm:col-span-7"
+                        placeholder="Optional SHA-256"
+                        className="apk-input rounded-xl px-3 py-2 font-mono text-xs"
                       />
-                      <div className="flex flex-wrap items-center gap-3 text-xs font-semibold sm:col-span-5">
-                        <label className="apk-text-secondary flex cursor-pointer items-center gap-1.5">
-                          <input
-                            type="checkbox"
-                            checked={rel.isLatest}
-                            onChange={(e) =>
-                              updateRelease(idx, { isLatest: e.target.checked })
-                            }
-                            className="h-3.5 w-3.5 accent-emerald-500"
-                          />
-                          Latest
-                        </label>
-                        <label className="apk-text-secondary flex cursor-pointer items-center gap-1.5">
-                          <input
-                            type="checkbox"
-                            checked={rel.isPrerelease}
-                            onChange={(e) =>
-                              updateRelease(idx, {
-                                isPrerelease: e.target.checked,
-                              })
-                            }
-                            className="h-3.5 w-3.5 accent-amber-500"
-                          />
-                          Pre-release
-                        </label>
-                      </div>
                     </div>
 
-                    {/* Changelog Markdown Editor + Live Shiki Preview Toggle */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="apk-text-muted text-[10px] font-bold uppercase">
-                          Release Changelog (Markdown + Shiki Code Support)
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => toggleChangelogPreview(rel.id)}
-                          className="apk-card apk-text-secondary inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold hover:text-emerald-400"
-                        >
-                          {isPreview ? (
-                            <>
-                              <FileCode2 className="h-3 w-3" />
-                              Edit Markdown
-                            </>
-                          ) : (
-                            <>
-                              <Eye className="h-3 w-3 text-emerald-400" />
-                              Preview with Shiki
-                            </>
-                          )}
-                        </button>
-                      </div>
+                    <input
+                      value={rel.downloadUrl}
+                      onChange={(e) =>
+                        updateManualRelease(idx, {
+                          downloadUrl: e.target.value,
+                        })
+                      }
+                      placeholder="https://... direct file URL (proxied through /api/download)"
+                      className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                ))}
 
-                      {isPreview ? (
-                        <div className="apk-card rounded-xl p-3.5">
-                          <MarkdownViewer content={rel.changelog} />
-                        </div>
-                      ) : (
-                        <textarea
-                          rows={4}
-                          value={rel.changelog}
-                          onChange={(e) =>
-                            updateRelease(idx, { changelog: e.target.value })
-                          }
-                          placeholder={"### Added\n- **New Feature**: description..."}
-                          className="apk-input w-full resize-y rounded-xl px-3 py-2 font-mono text-xs leading-relaxed"
-                        />
-                      )}
+                {/* Single Shared Version Release Notes Editor (Never duplicated per file!) */}
+                <div className="apk-inset space-y-2.5 rounded-2xl p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="apk-text-primary flex items-center gap-1.5 text-xs font-extrabold">
+                      <FileText className="h-3.5 w-3.5 text-emerald-400" />
+                      Shared Version Release Notes (Markdown + Shiki)
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={noteVersionDraft}
+                        onChange={(e) => setNoteVersionDraft(e.target.value)}
+                        placeholder="1.0.0"
+                        className="apk-input w-24 rounded-lg px-2 py-1 font-mono text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNotePreview((v) => !v)}
+                        className="apk-card apk-text-secondary inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold hover:text-emerald-400"
+                      >
+                        <Eye className="h-3 w-3" />
+                        {notePreview ? "Edit" : "Preview"}
+                      </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+
+                  {notePreview ? (
+                    <div className="apk-card rounded-xl p-3.5">
+                      <MarkdownViewer
+                        content={releaseNotes[noteVersionDraft.trim()] || ""}
+                      />
+                    </div>
+                  ) : (
+                    <textarea
+                      rows={4}
+                      value={releaseNotes[noteVersionDraft.trim()] || ""}
+                      onChange={(e) => {
+                        const k = noteVersionDraft.trim().replace(/^v/i, "");
+                        if (!k) return;
+                        setReleaseNotes((prev) => ({
+                          ...prev,
+                          [k]: e.target.value,
+                        }));
+                      }}
+                      placeholder={"### What's New\n- Faster startup and smaller APK size"}
+                      className="apk-input w-full resize-y rounded-xl px-3 py-2 font-mono text-xs"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
-      {/* ==================== STEP 4: LIVE PREVIEW & PUBLISH ==================== */}
+      {/* ==================== STEP 4: REVIEW & PUBLISH ==================== */}
       {step === 4 && (
         <section className="apk-card space-y-5 rounded-3xl border-emerald-500/35 p-5 sm:p-6">
           <div>
@@ -1522,14 +1626,9 @@ export function AppWizardForm({
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
               Live Preview &amp; Publish Confirmation
             </h2>
-            <p className="apk-text-muted mt-0.5 text-xs">
-              Verify how your app card, files, and Shiki-formatted release notes
-              appear before publishing.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Storefront Card Preview */}
             <div className="apk-inset space-y-3 rounded-2xl p-4 lg:col-span-5">
               <div className="apk-text-muted text-[10px] font-bold uppercase tracking-wider">
                 Storefront Card Preview
@@ -1551,6 +1650,11 @@ export function AppWizardForm({
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
                         {category}
                       </span>
+                      {syncEnabled && normalizedSyncRepo && (
+                        <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[9px] font-extrabold text-cyan-400">
+                          Live Auto-Fetch
+                        </span>
+                      )}
                     </div>
                     <p className="apk-text-muted mt-1 text-xs">{tagline}</p>
                   </div>
@@ -1567,73 +1671,65 @@ export function AppWizardForm({
                   ))}
                 </div>
               </div>
-
-              <div className="space-y-1.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="apk-text-muted">Visibility</span>
-                  <span className="font-bold text-emerald-400">
-                    {published ? "Public Storefront" : "Hidden Draft"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="apk-text-muted">Download Proxy</span>
-                  <code className="font-mono text-[11px] text-cyan-400">
-                    /api/download
-                  </code>
-                </div>
-                <div className="flex justify-between">
-                  <span className="apk-text-muted">Total Builds</span>
-                  <span className="apk-text-primary font-bold">
-                    {releases.length} file{releases.length === 1 ? "" : "s"}
-                  </span>
-                </div>
-              </div>
             </div>
 
-            {/* Builds Summary & Rendered Markdown Preview */}
-            <div className="space-y-4 lg:col-span-7">
-              <div className="apk-inset space-y-2 rounded-2xl p-4">
-                <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                  <Layers className="h-3.5 w-3.5 text-emerald-400" />
-                  Files Included ({releases.length})
-                </div>
-                <div className="space-y-1.5">
-                  {releases.map((r) => (
-                    <div
-                      key={r.id}
-                      className="apk-card flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs"
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <PlatformIcon
-                          platform={r.platform}
-                          className="h-3.5 w-3.5 shrink-0 text-emerald-400"
-                        />
-                        <span className="apk-text-primary truncate font-mono text-[11px] font-bold">
-                          {r.fileName}
-                        </span>
-                      </span>
-                      <span className="apk-text-muted shrink-0 font-mono text-[10px]">
-                        v{r.version} · {r.fileSize}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+            <div className="apk-inset space-y-3 rounded-2xl p-4 text-xs lg:col-span-7">
+              <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+                <Layers className="h-3.5 w-3.5 text-emerald-400" />
+                Release Source Summary
               </div>
 
-              {releases[0]?.changelog && (
-                <div className="apk-inset space-y-2 rounded-2xl p-4">
-                  <div className="apk-text-muted text-[10px] font-bold uppercase tracking-wider">
-                    Rendered Release Notes Preview (Shiki)
-                  </div>
-                  <MarkdownViewer content={releases[0].changelog} />
+              <div className="space-y-2">
+                <div className="flex justify-between gap-2">
+                  <span className="apk-text-muted">Live GitHub Auto-Fetch</span>
+                  <span className="font-bold text-cyan-400">
+                    {syncEnabled && normalizedSyncRepo
+                      ? normalizedSyncRepo
+                      : "Disabled"}
+                  </span>
                 </div>
-              )}
+                {syncEnabled && normalizedSyncRepo && (
+                  <>
+                    <div className="flex justify-between gap-2">
+                      <span className="apk-text-muted">Allowed Formats</span>
+                      <span className="apk-text-primary font-mono text-[11px]">
+                        {syncFormats.map(formatExtLabel).join(", ")}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="apk-text-muted">Keyword Filters</span>
+                      <span className="apk-text-secondary font-mono text-[11px]">
+                        {syncIncludeRaw.trim()
+                          ? `Include: [${syncIncludeRaw.trim()}] `
+                          : ""}
+                        {syncExcludeRaw.trim()
+                          ? `Exclude: [${syncExcludeRaw.trim()}]`
+                          : !syncIncludeRaw.trim()
+                            ? "All matching editions"
+                            : ""}
+                      </span>
+                    </div>
+                  </>
+                )}
+                <div className="flex justify-between gap-2">
+                  <span className="apk-text-muted">Manual Files Stored</span>
+                  <span className="apk-text-primary font-bold">
+                    {manualReleases.length}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="apk-text-muted">Download Proxy</span>
+                  <code className="font-mono text-emerald-400">
+                    /api/download (Login Required)
+                  </code>
+                </div>
+              </div>
             </div>
           </div>
         </section>
       )}
 
-      {/* Footer Navigation Controls */}
+      {/* Footer Step Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           {step > 1 ? (
@@ -1692,7 +1788,6 @@ export function AppWizardForm({
         </div>
       </div>
 
-      {/* Checklist Helper when current step is incomplete */}
       {step < 4 && (
         <div className="apk-inset flex flex-wrap items-center gap-2 rounded-2xl px-4 py-2.5 text-[11px]">
           {(step === 1 && step1Valid) ||

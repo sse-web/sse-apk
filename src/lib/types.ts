@@ -41,12 +41,23 @@ export interface ApkUser {
   isAdmin: boolean;
 }
 
+export interface GitHubSyncConfig {
+  enabled: boolean;
+  repo: string;
+  includeKeywords: string[];
+  excludeKeywords: string[];
+  includeFormats: FileFormat[];
+  includePrereleases: boolean;
+  maxReleases: number;
+}
+
 export interface ReleaseBuildDTO {
   id: string;
   version: string;
   platform: PlatformId;
   fileFormat: FileFormat;
   arch: CpuArch;
+  edition: string;
   fileName: string;
   fileSize: string;
   sha256: string | null;
@@ -55,6 +66,7 @@ export interface ReleaseBuildDTO {
   isLatest: boolean;
   isPrerelease: boolean;
   downloadCount: number;
+  source?: "github" | "manual";
   hasDownloadUrl: boolean;
   downloadUrl?: string;
   createdAt: string;
@@ -73,7 +85,12 @@ export interface ApkAppDTO {
   websiteUrl: string | null;
   githubUrl: string | null;
   screenshots: string[];
+  githubSync: GitHubSyncConfig | null;
+  lastSyncedAt: string | null;
+  syncError: string | null;
   availablePlatforms: PlatformId[];
+  editions: string[];
+  releaseNotes: Record<string, string>;
   releases: ReleaseBuildDTO[];
   featured: boolean;
   published: boolean;

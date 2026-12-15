@@ -1,13 +1,14 @@
-# SSE APK v1.0
+# SSE APK v2.0
 
-Official multi-platform app & file distribution portal for **SSE World** supporting Android (`.apk`, `.aab`), Windows (`.exe`, `.msi`), macOS (`.dmg`, `.pkg`), Linux (`.AppImage`, `.deb`, `.rpm`), iOS (`.ipa`), and archives (`.zip`, `.tar.gz`).
+Official multi-platform APK, EXE, DMG, Linux, and IPA distribution portal for **SSE World** with **Live GitHub Releases Auto-Fetch**, **Multi-App / Edition Filtering** (e.g. FocusFlow & FocusFlow Lite), **Deduplicated Collapsible Shiki Release Notes**, **QR Code Mobile Transfer**, and **Login-Gated `/api/download` Streaming**.
 
-## Key Features
-- **Dynamic OS Auto-Detection:** Automatically detects the visitor's OS (Windows, macOS, Linux, Android, iOS) and prioritizes the matching download button; clicking any OS badge/tab dynamically switches to that OS's build.
-- **Multi-Select OS & File Format Filtering:** Visitors can select multiple operating systems simultaneously (`Match Any OS` or `Match All OS`), filter by file extension (`.apk`, `.exe`, `.ipa`, `.dmg`, `.AppImage`, etc.), filter by category, or search.
-- **Strict Login-Gated Downloads:** Raw download URLs are stripped from public APIs and protected behind `GET /api/downloads/[slug]/[releaseId]` requiring a valid SSE Accounts OAuth 2.1 + PKCE session.
-- **My Downloads (`/downloads`):** Personal download history with automatic "Update Available" badges when newer versions are released.
-- **Publisher Studio (`/studio`):** Admin dashboard to create/edit apps, toggle multi-OS availability, manage releases/checksums, and 1-click import assets from any GitHub Release.
+## Highlights
+- **Live GitHub Releases Auto-Fetch (`src/lib/github-sync.ts`):** Zero MongoDB bloat — link any `owner/repo` with ETag (`If-None-Match`) caching, format filters (`.apk` ON / `.aab` OFF by default), and Include/Exclude filename keyword rules so one GitHub release can cleanly power both **FocusFlow** and **FocusFlow Lite** (as separate apps OR as Edition pills inside one app).
+- **Version-Grouped UI & Collapsible Shiki Release Notes:** Files are grouped by version (`v2.4.0`) with a single collapsible Markdown + Shiki release notes accordion per version — never duplicated across every `.apk`/`.aab` file.
+- **Edition & Format Filtering:** Auto-detects `Standard`, `Lite`, `Pro`, `Beta`, `Debug`, etc. from filenames and prioritizes directly installable `.apk` builds over `.aab` Play Store bundles.
+- **Instant GitHub Release Webhook (`/api/webhooks/github`):** Optional HMAC-SHA256 verified webhook plus 1-click **Sync GitHub** buttons in Studio and App pages.
+- **Offline QR Code Transfer Modal (`QrDownloadModal.tsx`):** Scan from your Android/iOS phone when browsing on Desktop.
+- **Login-Gated `/api/download` Streaming Proxy:** Streams files directly from SSE APK with Range resume support, download counters for both auto-fetched and manual builds, and personal download history (`/downloads`).
 
 ## Setup
 ```bash

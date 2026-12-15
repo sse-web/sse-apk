@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   if (!isMongoConfigured()) {
     return NextResponse.json(
-      { ok: true, service: "SSE APK", version: "1.0.0", db: "seed-fallback" },
+      { ok: true, service: "SSE APK", version: "2.0.0", db: "seed-fallback" },
       { headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -15,7 +15,7 @@ export async function GET() {
     const db = await getDb();
     await db.command({ ping: 1 });
     return NextResponse.json(
-      { ok: true, service: "SSE APK", version: "1.0.0", db: "connected" },
+      { ok: true, service: "SSE APK", version: "2.0.0", db: "connected" },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

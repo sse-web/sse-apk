@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { getAppBaseUrl, getSession } from "@/lib/auth";
-import { getApkAppBySlug } from "@/lib/apps-store";
+import { getApkAppBySlug, safeReleaseCountKey } from "@/lib/apps-store";
 import { getApkCollections, isMongoConfigured } from "@/lib/mongodb";
 import { getMimeTypeForFormat, pickBestReleaseForPlatform } from "@/lib/platforms";
 import type { PlatformId } from "@/lib/types";
@@ -27,6 +27,7 @@ export async function GET(req: Request) {
     ""
   ).trim();
   const requestedOs = (searchParams.get("os") || "").trim().toLowerCase() as PlatformId;
+  const requestedEdition = (searchParams.get("edition") || "").trim();
 
   if (!slug) {
     return NextResponse.json(
@@ -35,12 +36,12 @@ export async function GET(req: Request) {
     );
   }
 
-  // Strictly enforce SSE Accounts login before serving any file
   const sess = await getSession();
   if (!sess) {
     const nextParams = new URLSearchParams();
     if (requestedOs) nextParams.set("os", requestedOs);
     if (releaseId) nextParams.set("release", releaseId);
+    if (requestedEdition) nextParams.set("edition", requestedEdition);
     nextParams.set("autoDownload", "1");
     const nextUrl = `/app/${encodeURIComponent(slug)}?${nextParams.toString()}`;
     return NextResponse.redirect(
@@ -62,7 +63,7 @@ export async function GET(req: Request) {
   const release = releaseId
     ? app.releases.find((r) => r.id === releaseId) || null
     : requestedOs
-      ? pickBestReleaseForPlatform(app.releases, requestedOs)
+      ? pickBestReleaseForPlatform(app.releases, requestedOs, requestedEdition || null)
       : app.releases[0] || null;
 
   if (!release || !release.downloadUrl) {
@@ -73,10 +74,8 @@ export async function GET(req: Request) {
   }
 
   const upstreamUrl = release.downloadUrl;
-
-  // Prepare upstream fetch headers (follows GitHub 302 server-side so user stays on /api/download!)
   const upstreamHeaders: Record<string, string> = {
-    "User-Agent": "SSE-APK/1.1",
+    "User-Agent": "SSE-APK/2.0",
     Accept: "application/octet-stream, */*",
   };
   const rangeHeader = req.headers.get("range");
@@ -109,13 +108,12 @@ export async function GET(req: Request) {
   if (!upstream.ok && upstream.status !== 206) {
     return NextResponse.json(
       {
-        error: `Upstream file host returned HTTP ${upstream.status}. Verify the release asset URL in Studio.`,
+        error: `Upstream file host returned HTTP ${upstream.status}. Verify the release asset URL.`,
       },
       { status: 502, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  // Record telemetry + personal history in background (only on initial non-range or bytes=0- hit)
   const isInitialByteRequest = !rangeHeader || /^bytes=0-/i.test(rangeHeader);
   if (isInitialByteRequest && isMongoConfigured()) {
     const userId = sess.user.sub;
@@ -124,19 +122,26 @@ export async function GET(req: Request) {
     const appSlug = app.slug;
     const appName = app.name;
     const relCopy = { ...release };
+    const safeKey = safeReleaseCountKey(relCopy.id);
 
     after(async () => {
       try {
         const { apps, downloadLogs } = await getApkCollections();
         await Promise.all([
+          // Always increment totalDownloads + per-release map (works for auto-fetched GitHub builds too!)
           apps.updateOne(
-            { slug: appSlug, "releases.id": relCopy.id },
+            { slug: appSlug },
             {
               $inc: {
                 totalDownloads: 1,
-                "releases.$.downloadCount": 1,
+                [`releaseDownloadCounts.${safeKey}`]: 1,
               },
             }
+          ),
+          // Also increment embedded manual release item if present
+          apps.updateOne(
+            { slug: appSlug, "releases.id": relCopy.id },
+            { $inc: { "releases.$.downloadCount": 1 } }
           ),
           downloadLogs.insertOne({
             userId,
@@ -148,6 +153,7 @@ export async function GET(req: Request) {
             version: relCopy.version,
             platform: relCopy.platform,
             fileFormat: relCopy.fileFormat,
+            edition: relCopy.edition,
             fileName: relCopy.fileName,
             downloadedAt: new Date(),
           }),
