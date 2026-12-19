@@ -196,6 +196,7 @@ export function detectClientArch(): CpuArch {
 export function detectEditionFromFilename(fileName: string): string {
   const low = (fileName || "").toLowerCase();
   if (/(^|[-_.\s])lite([-_.\s]|$)/i.test(low)) return "Lite";
+  if (/(^|[-_.\s])full([-_.\s]|$)/i.test(low)) return "Full";
   if (/(^|[-_.\s])pro([-_.\s]|$)/i.test(low)) return "Pro";
   if (/(^|[-_.\s])mini([-_.\s]|$)/i.test(low)) return "Mini";
   if (/(^|[-_.\s])go([-_.\s]|$)/i.test(low)) return "Go";
@@ -250,8 +251,8 @@ export function pickBestReleaseForPlatform(
     if (fDiff !== 0) return fDiff;
 
     if (!edition) {
-      const aStd = a.edition === "Standard" ? 1 : 0;
-      const bStd = b.edition === "Standard" ? 1 : 0;
+      const aStd = a.edition === "Standard" || a.edition === "Full" ? 1 : 0;
+      const bStd = b.edition === "Standard" || b.edition === "Full" ? 1 : 0;
       if (bStd !== aStd) return bStd - aStd;
     }
 

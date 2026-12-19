@@ -2,6 +2,16 @@
 
 All notable changes to **SSE APK** are documented in this file.
 
+## [2.1.0] - 2026-12-18
+
+### Added
+- **In-app delta updates (`/api/updates/[slug]`, `/api/updates/[slug]/file`, `src/lib/update-core.ts`, `src/lib/updates.ts`):**
+  - Installed apps can ask the site for the newest version and receive the smallest download: a patch from the version they have, or the full file. The site reads a per-edition update manifest (`<App>-update-<edition>.json`) from the newest GitHub release, so it works for any app whose release workflow publishes one.
+  - File downloads are redirects to GitHub, so large files are not streamed through the website. Only plain `.apk` and `.patch` files found in the release's own asset list can be reached.
+  - Update checks and patch/full downloads are counted on each app (`updateStats`).
+  - The GitHub release webhook also clears the update cache. See `docs/IN-APP-UPDATES.md`.
+- **"Full" edition label (`src/lib/platforms.ts`):** files named `...-full.apk` are shown as the **Full** edition, and are preferred like Standard when no edition is chosen.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

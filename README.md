@@ -17,3 +17,8 @@ cp .env.example .env.local
 npm run typecheck
 npm run build
 ```
+
+## In-app delta updates
+Apps can update themselves through this site with small patches instead of full downloads. See [`docs/IN-APP-UPDATES.md`](docs/IN-APP-UPDATES.md).
+- `GET /api/updates/<slug>?edition=…&version=…&code=…` answers with the newest version, the full APK and patches.
+- `GET /api/updates/<slug>/file?…` redirects to the file on GitHub.

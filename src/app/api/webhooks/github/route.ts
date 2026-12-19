@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { invalidateGitHubRepoCache } from "@/lib/github-sync";
+import { invalidateUpdateCache } from "@/lib/updates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +52,7 @@ export async function POST(req: Request) {
   const repoFullName = String(payload?.repository?.full_name || "").trim();
   if (repoFullName) {
     invalidateGitHubRepoCache(repoFullName);
+    invalidateUpdateCache(repoFullName);
   }
 
   return NextResponse.json({
