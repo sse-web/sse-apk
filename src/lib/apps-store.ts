@@ -6,7 +6,9 @@ import {
 import { getApkCollections, isMongoConfigured } from "./mongodb";
 import {
   DEFAULT_SYNC_FORMATS,
+  compareVersionsDesc,
   detectEditionFromFilename,
+  isFilenameDeprecated,
 } from "./platforms";
 import { SEED_APK_APPS } from "./seed-apps";
 import type {
@@ -92,15 +94,21 @@ export function normalizeGitHubSyncConfig(
     enabled,
     repo,
     includeKeywords: Array.isArray(obj.includeKeywords)
-      ? obj.includeKeywords.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 12)
+      ? obj.includeKeywords
+          .map((s) => String(s || "").trim())
+          .filter(Boolean)
+          .slice(0, 12)
       : [],
     excludeKeywords: Array.isArray(obj.excludeKeywords)
-      ? obj.excludeKeywords.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 12)
+      ? obj.excludeKeywords
+          .map((s) => String(s || "").trim())
+          .filter(Boolean)
+          .slice(0, 12)
       : [],
     includeFormats:
       includeFormats.length > 0 ? includeFormats : [...DEFAULT_SYNC_FORMATS],
     includePrereleases: Boolean(obj.includePrereleases),
-    maxReleases: Math.max(1, Math.min(Number(obj.maxReleases || 5), 12)),
+    maxReleases: Math.max(1, Math.min(Number(obj.maxReleases || 10), 30)),
   };
 }
 
@@ -135,8 +143,127 @@ export function normalizeReleaseNotesMap(raw: unknown): Record<string, string> {
   return out;
 }
 
+export function normalizeDeprecatedVersions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item || "").trim().replace(/^v/i, "");
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      out.push(clean.slice(0, 40));
+    }
+  }
+  return out.slice(0, 100);
+}
+
+export function normalizeDeprecatedReleaseIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item || "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean.slice(0, 80));
+    }
+  }
+  return out.slice(0, 200);
+}
+
+export function normalizeDeprecationReasons(
+  raw: unknown
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = k.trim().replace(/^v/i, "");
+    const cleanVal = typeof v === "string" ? v.trim() : "";
+    if (cleanKey && cleanVal) {
+      out[cleanKey] = cleanVal.slice(0, 300);
+    }
+  }
+  return out;
+}
+
 export function safeReleaseCountKey(releaseId: string): string {
   return releaseId.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 80);
+}
+
+/**
+ * Enforces two strict invariants across all releases of an app:
+ * 1) Deprecated flags/reasons from app-level deprecatedVersions & deprecatedReleaseIds are applied.
+ * 2) ONLY the single newest non-prerelease, non-deprecated release version has isLatest = true.
+ *    All older versions, pre-releases, and deprecated versions have isLatest = false.
+ */
+export function applyReleaseStatusRules(
+  releases: ReleaseBuildDTO[],
+  deprecatedVersions: string[],
+  deprecatedReleaseIds: string[],
+  deprecationReasons: Record<string, string>
+): ReleaseBuildDTO[] {
+  const depVerSet = new Set(
+    deprecatedVersions.map((v) => v.trim().replace(/^v/i, "").toLowerCase())
+  );
+  const depIdSet = new Set(deprecatedReleaseIds.map((id) => id.trim()));
+
+  // First pass: apply deprecation status
+  const withDep = releases.map((r) => {
+    const verClean = (r.version || "").trim().replace(/^v/i, "");
+    const verLow = verClean.toLowerCase();
+    const isDeprecated =
+      Boolean(r.isDeprecated) ||
+      depVerSet.has(verLow) ||
+      depIdSet.has(r.id) ||
+      isFilenameDeprecated(r.fileName);
+
+    const reason = isDeprecated
+      ? r.deprecationReason ||
+        deprecationReasons[r.id] ||
+        deprecationReasons[verClean] ||
+        deprecationReasons[verLow] ||
+        null
+      : null;
+
+    return {
+      ...r,
+      isDeprecated,
+      deprecationReason: reason,
+      isLatest: false,
+    };
+  });
+
+  // Find the single newest non-prerelease, non-deprecated version
+  const stableCandidates = withDep.filter(
+    (r) => !r.isPrerelease && !r.isDeprecated
+  );
+
+  let latestVersion: string | null = null;
+  if (stableCandidates.length > 0) {
+    // Group by version to get each version's newest timestamp
+    const verTimestamps = new Map<string, string>();
+    for (const r of stableCandidates) {
+      const prev = verTimestamps.get(r.version);
+      if (!prev || r.createdAt > prev) {
+        verTimestamps.set(r.version, r.createdAt);
+      }
+    }
+    const sortedVersions = Array.from(verTimestamps.entries()).sort((a, b) => {
+      const timeCmp = b[1].localeCompare(a[1]);
+      if (timeCmp !== 0) return timeCmp;
+      return compareVersionsDesc(a[0], b[0]);
+    });
+    latestVersion = sortedVersions[0]?.[0] || null;
+  }
+
+  return withDep.map((r) => ({
+    ...r,
+    isLatest:
+      Boolean(latestVersion) &&
+      !r.isDeprecated &&
+      !r.isPrerelease &&
+      r.version === latestVersion,
+  }));
 }
 
 export function serializeRelease(
@@ -166,6 +293,9 @@ export function serializeRelease(
       : 0;
   const downloadCount = Math.max(Number(raw.downloadCount || 0), countFromMap);
 
+  const isDeprecated =
+    Boolean(raw.isDeprecated) || isFilenameDeprecated(fileName);
+
   return {
     id,
     version: String(raw.version || "1.0.0").trim().replace(/^v/i, ""),
@@ -184,8 +314,13 @@ export function serializeRelease(
         ? raw.minOsVersion.trim()
         : null,
     changelog: String(raw.changelog || "").trim(),
-    isLatest: raw.isLatest !== false,
+    isLatest: false, // normalized by applyReleaseStatusRules
     isPrerelease: Boolean(raw.isPrerelease),
+    isDeprecated,
+    deprecationReason:
+      typeof raw.deprecationReason === "string" && raw.deprecationReason.trim()
+        ? raw.deprecationReason.trim().slice(0, 300)
+        : null,
     downloadCount,
     source: raw.source === "github" ? "github" : "manual",
     hasDownloadUrl: Boolean(url),
@@ -205,11 +340,20 @@ export function serializeApkApp(
     doc.releaseDownloadCounts && typeof doc.releaseDownloadCounts === "object"
       ? (doc.releaseDownloadCounts as Record<string, number>)
       : {};
+  const deprecatedVersions = normalizeDeprecatedVersions(doc.deprecatedVersions);
+  const deprecatedReleaseIds = normalizeDeprecatedReleaseIds(
+    doc.deprecatedReleaseIds
+  );
+  const deprecationReasons = normalizeDeprecationReasons(doc.deprecationReasons);
+
   const rawReleases = Array.isArray(doc.releases)
     ? (doc.releases as Array<Record<string, unknown>>)
     : [];
-  const releases = rawReleases.map((r) =>
-    serializeRelease(r, includeRawUrls, countMap)
+  const releases = applyReleaseStatusRules(
+    rawReleases.map((r) => serializeRelease(r, includeRawUrls, countMap)),
+    deprecatedVersions,
+    deprecatedReleaseIds,
+    deprecationReasons
   );
 
   // Merge stored releaseNotes map + fallback from any legacy per-release changelog
@@ -226,7 +370,9 @@ export function serializeApkApp(
   );
   const editions = Array.from(
     new Set(releases.map((r) => r.edition).filter(Boolean))
-  ).sort((a, b) => (a === "Standard" ? -1 : b === "Standard" ? 1 : a.localeCompare(b)));
+  ).sort((a, b) =>
+    a === "Standard" ? -1 : b === "Standard" ? 1 : a.localeCompare(b)
+  );
 
   const screenshots = Array.isArray(doc.screenshots)
     ? doc.screenshots
@@ -269,6 +415,9 @@ export function serializeApkApp(
     availablePlatforms,
     editions,
     releaseNotes,
+    deprecatedVersions,
+    deprecatedReleaseIds,
+    deprecationReasons,
     releases,
     featured: Boolean(doc.featured),
     published: doc.published !== false,
@@ -290,13 +439,17 @@ export function serializeApkApp(
 async function hydrateWithGitHubSync(
   app: ApkAppDTO,
   rawCountMap: Record<string, number>,
-  opts?: { includeRawUrls?: boolean; forceRefresh?: boolean; skipLiveSync?: boolean }
+  opts?: {
+    includeRawUrls?: boolean;
+    forceRefresh?: boolean;
+    skipLiveSync?: boolean;
+    includePrereleasesOverride?: boolean;
+  }
 ): Promise<ApkAppDTO> {
   if (opts?.skipLiveSync || !app.githubSync?.enabled || !app.githubSync.repo) {
     return app;
   }
 
-  // Build normalized count map keyed by raw release id
   const remappedCounts: Record<string, number> = {};
   for (const [k, v] of Object.entries(rawCountMap)) {
     remappedCounts[k] = Number(v || 0);
@@ -307,9 +460,12 @@ async function hydrateWithGitHubSync(
     includeRawUrls: Boolean(opts?.includeRawUrls),
     releaseDownloadCounts: remappedCounts,
     forceRefresh: Boolean(opts?.forceRefresh),
+    includePrereleasesOverride: opts?.includePrereleasesOverride,
+    deprecatedVersions: app.deprecatedVersions,
+    deprecatedReleaseIds: app.deprecatedReleaseIds,
+    deprecationReasons: app.deprecationReasons,
   });
 
-  // Merge synced GitHub builds (with download counts mapped via safeReleaseCountKey) + any manual builds
   const ghReleases = synced.releases.map((r) => ({
     ...r,
     downloadCount: Math.max(
@@ -319,10 +475,12 @@ async function hydrateWithGitHubSync(
   }));
   const manualReleases = app.releases.filter((r) => r.source !== "github");
   const seenIds = new Set(ghReleases.map((r) => r.id));
-  const mergedReleases = [
-    ...ghReleases,
-    ...manualReleases.filter((r) => !seenIds.has(r.id)),
-  ];
+  const mergedReleases = applyReleaseStatusRules(
+    [...ghReleases, ...manualReleases.filter((r) => !seenIds.has(r.id))],
+    app.deprecatedVersions,
+    app.deprecatedReleaseIds,
+    app.deprecationReasons
+  );
 
   const mergedNotes: Record<string, string> = {
     ...app.releaseNotes,
@@ -335,7 +493,9 @@ async function hydrateWithGitHubSync(
   );
   const editions = Array.from(
     new Set(mergedReleases.map((r) => r.edition).filter(Boolean))
-  ).sort((a, b) => (a === "Standard" ? -1 : b === "Standard" ? 1 : a.localeCompare(b)));
+  ).sort((a, b) =>
+    a === "Standard" ? -1 : b === "Standard" ? 1 : a.localeCompare(b)
+  );
 
   return {
     ...app,
@@ -365,6 +525,9 @@ export async function ensureSeededApps(): Promise<void> {
                 screenshots: [],
                 githubSync: null,
                 releaseNotes: {},
+                deprecatedVersions: [],
+                deprecatedReleaseIds: [],
+                deprecationReasons: {},
                 releaseDownloadCounts: {},
                 createdAt: now,
                 updatedAt: now,
@@ -392,6 +555,9 @@ function getFallbackApps(includeRawUrls: boolean): ApkAppDTO[] {
         screenshots: [],
         githubSync: null,
         releaseNotes: {},
+        deprecatedVersions: [],
+        deprecatedReleaseIds: [],
+        deprecationReasons: {},
         createdAt: now,
         updatedAt: now,
       },
@@ -405,6 +571,7 @@ export async function listApkApps(opts?: {
   includeRawUrls?: boolean;
   forceRefresh?: boolean;
   skipLiveSync?: boolean;
+  includePrereleasesOverride?: boolean;
 }): Promise<ApkAppDTO[]> {
   const includeRawUrls = Boolean(opts?.includeRawUrls);
   if (!isMongoConfigured()) {
@@ -432,6 +599,7 @@ export async function listApkApps(opts?: {
           includeRawUrls,
           forceRefresh: opts?.forceRefresh,
           skipLiveSync: opts?.skipLiveSync,
+          includePrereleasesOverride: opts?.includePrereleasesOverride,
         });
       })
     );
@@ -447,6 +615,7 @@ export async function getApkAppBySlug(
     includeRawUrls?: boolean;
     forceRefresh?: boolean;
     skipLiveSync?: boolean;
+    includePrereleasesOverride?: boolean;
   }
 ): Promise<ApkAppDTO | null> {
   const clean = slugifyApp(slug);
@@ -473,6 +642,7 @@ export async function getApkAppBySlug(
       includeRawUrls,
       forceRefresh: opts?.forceRefresh,
       skipLiveSync: opts?.skipLiveSync,
+      includePrereleasesOverride: opts?.includePrereleasesOverride,
     });
   } catch {
     return getFallbackApps(includeRawUrls).find((a) => a.slug === clean) || null;

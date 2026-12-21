@@ -25,7 +25,7 @@ export const PLATFORMS: PlatformMeta[] = [
     id: "windows",
     label: "Windows",
     shortLabel: "Windows",
-    accent: "#38bdf8",
+    accent: "#0ea5e9",
     primaryExt: ".exe",
     formats: ["exe", "msi", "zip"],
     installNote:
@@ -35,7 +35,7 @@ export const PLATFORMS: PlatformMeta[] = [
     id: "macos",
     label: "macOS",
     shortLabel: "macOS",
-    accent: "#a78bfa",
+    accent: "#8b5cf6",
     primaryExt: ".dmg",
     formats: ["dmg", "pkg", "zip"],
     installNote:
@@ -45,7 +45,7 @@ export const PLATFORMS: PlatformMeta[] = [
     id: "linux",
     label: "Linux",
     shortLabel: "Linux",
-    accent: "#f59e0b",
+    accent: "#d97706",
     primaryExt: ".AppImage",
     formats: ["appimage", "deb", "rpm", "tar.gz", "zip"],
     installNote:
@@ -55,7 +55,7 @@ export const PLATFORMS: PlatformMeta[] = [
     id: "ios",
     label: "iOS",
     shortLabel: "iOS",
-    accent: "#f472b6",
+    accent: "#ec4899",
     primaryExt: ".ipa",
     formats: ["ipa", "zip"],
     installNote:
@@ -65,7 +65,7 @@ export const PLATFORMS: PlatformMeta[] = [
     id: "other",
     label: "Other / Archive",
     shortLabel: "Other",
-    accent: "#94a3b8",
+    accent: "#64748b",
     primaryExt: ".zip",
     formats: ["zip", "tar.gz", "other"],
     installNote:
@@ -209,18 +209,49 @@ export function detectEditionFromFilename(fileName: string): string {
 }
 
 /**
- * Picks the best directly installable release for a target OS (and optional edition).
+ * Detects whether a filename explicitly contains a deprecated marker token.
+ */
+export function isFilenameDeprecated(fileName: string): boolean {
+  return /(^|[-_.\s])deprecated([-_.\s]|$)/i.test(fileName || "");
+}
+
+/**
+ * Compares two version strings descending (higher semver comes first).
+ */
+export function compareVersionsDesc(a: string, b: string): number {
+  const cleanA = (a || "").replace(/^v/i, "").split("-")[0];
+  const cleanB = (b || "").replace(/^v/i, "").split("-")[0];
+  const partsA = cleanA.split(".").map((n) => parseInt(n, 10));
+  const partsB = cleanB.split(".").map((n) => parseInt(n, 10));
+  const len = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < len; i++) {
+    const na = Number.isFinite(partsA[i]) ? partsA[i] : 0;
+    const nb = Number.isFinite(partsB[i]) ? partsB[i] : 0;
+    if (nb !== na) return nb - na;
+  }
+  // Stable comes before pre-release with the same base version
+  const aHasPre = (a || "").includes("-");
+  const bHasPre = (b || "").includes("-");
+  if (aHasPre !== bHasPre) return aHasPre ? 1 : -1;
+  return (b || "").localeCompare(a || "");
+}
+
+/**
+ * Picks the best directly installable, non-deprecated release for a target OS (and optional edition).
  * Prioritizes:
- * 1) Directly installable formats (.apk over .aab, .exe/.msi over .zip)
- * 2) Latest stable release
- * 3) Standard edition (unless a specific edition is requested)
+ * 1) Non-deprecated builds only (deprecated APKs are never offered as downloadable)
+ * 2) Single latest stable release
+ * 3) Directly installable formats (.apk over .aab, .exe/.msi over .zip)
+ * 4) Standard edition (unless a specific edition is requested)
  */
 export function pickBestReleaseForPlatform(
   releases: ReleaseBuildDTO[],
   platform: PlatformId,
   edition?: string | null
 ): ReleaseBuildDTO | null {
-  let matching = releases.filter((r) => r.platform === platform);
+  let matching = releases.filter(
+    (r) => r.platform === platform && !r.isDeprecated
+  );
   if (matching.length === 0) return null;
 
   if (edition && edition !== "all") {
@@ -243,9 +274,9 @@ export function pickBestReleaseForPlatform(
   };
 
   const sorted = [...matching].sort((a, b) => {
-    const aLatest = a.isLatest && !a.isPrerelease ? 2 : a.isLatest ? 1 : 0;
-    const bLatest = b.isLatest && !b.isPrerelease ? 2 : b.isLatest ? 1 : 0;
-    if (bLatest !== aLatest) return bLatest - aLatest;
+    const aRank = a.isLatest && !a.isPrerelease ? 3 : !a.isPrerelease ? 2 : 1;
+    const bRank = b.isLatest && !b.isPrerelease ? 3 : !b.isPrerelease ? 2 : 1;
+    if (bRank !== aRank) return bRank - aRank;
 
     const fDiff = formatScore(b) - formatScore(a);
     if (fDiff !== 0) return fDiff;
@@ -256,7 +287,9 @@ export function pickBestReleaseForPlatform(
       if (bStd !== aStd) return bStd - aStd;
     }
 
-    return b.createdAt.localeCompare(a.createdAt);
+    const timeDiff = b.createdAt.localeCompare(a.createdAt);
+    if (timeDiff !== 0) return timeDiff;
+    return compareVersionsDesc(a.version, b.version);
   });
 
   return sorted[0] || null;

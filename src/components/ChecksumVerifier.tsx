@@ -51,10 +51,10 @@ export function ChecksumVerifier({
     <div className="apk-inset space-y-2 rounded-xl p-3 text-[11px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="apk-text-secondary inline-flex items-center gap-1.5 font-bold">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+          <ShieldCheck className="apk-accent-emerald h-3.5 w-3.5" />
           Verify Downloaded File Locally (SHA-256)
         </span>
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1 text-[10px] font-extrabold text-emerald-400 transition hover:bg-emerald-500/20">
+        <label className="apk-badge-latest inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition hover:opacity-90">
           {checking ? (
             <Loader2 className="h-3 w-3 animate-spin" />
           ) : (
@@ -67,10 +67,8 @@ export function ChecksumVerifier({
 
       {result && (
         <div
-          className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 ${
-            result.match
-              ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-400"
-              : "border-rose-500/40 bg-rose-500/12 text-rose-400"
+          className={`flex items-start gap-2 rounded-lg px-2.5 py-2 ${
+            result.match ? "apk-badge-latest" : "apk-badge-deprecated"
           }`}
         >
           {result.match ? (

@@ -52,6 +52,7 @@ export async function GET(req: Request) {
   const app = await getApkAppBySlug(slug, {
     includeUnpublished: sess.user.isAdmin,
     includeRawUrls: true,
+    includePrereleasesOverride: Boolean(releaseId),
   });
   if (!app) {
     return NextResponse.json(
@@ -64,12 +65,25 @@ export async function GET(req: Request) {
     ? app.releases.find((r) => r.id === releaseId) || null
     : requestedOs
       ? pickBestReleaseForPlatform(app.releases, requestedOs, requestedEdition || null)
-      : app.releases[0] || null;
+      : app.releases.find((r) => !r.isDeprecated) || null;
 
   if (!release || !release.downloadUrl) {
     return NextResponse.json(
       { error: "Requested downloadable build was not found." },
       { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  // Strictly block downloads for deprecated versions/APKs
+  if (release.isDeprecated) {
+    return NextResponse.json(
+      {
+        error: release.deprecationReason
+          ? `This version (v${release.version}) is deprecated and cannot be downloaded: ${release.deprecationReason}`
+          : `This version (v${release.version}) is deprecated and is no longer available for download. Please download the latest version instead.`,
+        deprecated: true,
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -128,7 +142,6 @@ export async function GET(req: Request) {
       try {
         const { apps, downloadLogs } = await getApkCollections();
         await Promise.all([
-          // Always increment totalDownloads + per-release map (works for auto-fetched GitHub builds too!)
           apps.updateOne(
             { slug: appSlug },
             {
@@ -138,7 +151,6 @@ export async function GET(req: Request) {
               },
             }
           ),
-          // Also increment embedded manual release item if present
           apps.updateOne(
             { slug: appSlug, "releases.id": relCopy.id },
             { $inc: { "releases.$.downloadCount": 1 } }

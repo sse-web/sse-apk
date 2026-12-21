@@ -41,15 +41,15 @@ export default function MyDownloadsPage() {
   if (!user) {
     return (
       <div className="apk-hero mx-auto mt-10 max-w-md space-y-4 rounded-3xl p-8 text-center">
-        <History className="mx-auto h-10 w-10 text-emerald-400" />
+        <History className="apk-accent-emerald mx-auto h-10 w-10" />
         <h1 className="apk-text-primary text-xl font-black">My Downloads</h1>
-        <p className="apk-text-secondary text-xs">
+        <p className="apk-text-secondary text-xs leading-relaxed">
           Sign in with your SSE Account to view every APK, EXE, DMG, Linux, and
           IPA file you have downloaded and check for newer versions.
         </p>
         <a
           href="/api/auth/login?next=/downloads"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-extrabold text-white hover:bg-emerald-500"
+          className="apk-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3 text-xs font-extrabold"
         >
           <LogIn className="h-4 w-4" />
           Sign In with SSE Accounts
@@ -62,7 +62,7 @@ export default function MyDownloadsPage() {
     <div className="space-y-6">
       <section className="apk-hero rounded-3xl p-6 sm:p-8">
         <h1 className="apk-text-primary flex items-center gap-2 text-2xl font-black">
-          <History className="h-6 w-6 text-emerald-400" />
+          <History className="apk-accent-emerald h-6 w-6" />
           My Downloads
         </h1>
         <p className="apk-text-secondary mt-1 text-xs sm:text-sm">
@@ -79,7 +79,7 @@ export default function MyDownloadsPage() {
         </div>
       ) : history.length === 0 ? (
         <div className="apk-card rounded-3xl p-10 text-center">
-          <Download className="mx-auto h-9 w-9 text-emerald-400" />
+          <Download className="apk-accent-emerald mx-auto h-9 w-9" />
           <div className="apk-text-primary mt-3 text-sm font-extrabold">
             No downloads recorded yet
           </div>
@@ -89,7 +89,7 @@ export default function MyDownloadsPage() {
           </p>
           <Link
             href="/"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white"
+            className="apk-btn-primary mt-4 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold"
           >
             Browse Apps
             <ArrowRight className="h-3.5 w-3.5" />
@@ -104,23 +104,25 @@ export default function MyDownloadsPage() {
                 key={item.id}
                 className="apk-card flex flex-col justify-between gap-3 rounded-2xl p-4 sm:flex-row sm:items-center"
               >
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/app/${encodeURIComponent(item.appSlug)}?os=${item.platform}`}
-                      className="apk-text-primary text-sm font-extrabold hover:text-emerald-400"
+                      className="apk-text-primary text-sm font-extrabold hover:underline"
                     >
                       {item.appName}
                     </Link>
-                    <span className="apk-inset inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold">
-                      <PlatformIcon platform={item.platform} className="h-3 w-3" />
+                    <span className="apk-inset apk-text-primary inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold">
+                      <span style={{ color: meta.accent }}>
+                        <PlatformIcon platform={item.platform} className="h-3 w-3" />
+                      </span>
                       {meta.shortLabel}
                     </span>
-                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                    <span className="apk-badge-latest rounded-md px-2 py-0.5 font-mono text-[10px] font-bold">
                       v{item.version} · {formatExtLabel(item.fileFormat)}
                     </span>
                     {item.updateAvailable && item.latestVersion && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-400">
+                      <span className="apk-badge-prerelease inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold">
                         <Sparkles className="h-2.5 w-2.5" />
                         Update v{item.latestVersion} available
                       </span>
@@ -134,9 +136,11 @@ export default function MyDownloadsPage() {
 
                 <Link
                   href={`/app/${encodeURIComponent(item.appSlug)}?os=${item.platform}`}
-                  className="apk-inset apk-text-primary inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl px-3.5 py-2 text-xs font-bold hover:border-emerald-500 sm:self-center"
+                  className={`inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl px-3.5 py-2 text-xs font-bold sm:self-center ${
+                    item.updateAvailable ? "apk-btn-primary" : "apk-btn-secondary"
+                  }`}
                 >
-                  <Download className="h-3.5 w-3.5 text-emerald-400" />
+                  <Download className="h-3.5 w-3.5" />
                   {item.updateAvailable ? "Get Update" : "Open Page"}
                 </Link>
               </div>

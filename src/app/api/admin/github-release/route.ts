@@ -50,7 +50,7 @@ export async function GET(req: Request) {
   const includePrereleases = searchParams.get("prereleases") === "1";
   const maxReleases = Math.max(
     1,
-    Math.min(Number(searchParams.get("maxReleases") || 5), 12)
+    Math.min(Number(searchParams.get("maxReleases") || 10), 30)
   );
   const forceRefresh = searchParams.get("refresh") === "1";
 
@@ -68,7 +68,7 @@ export async function GET(req: Request) {
       includeRawUrls: true,
       forceRefresh,
     }),
-    fetchRawGitHubReleases(repoSlug, { forceRefresh, perPage: 10 }),
+    fetchRawGitHubReleases(repoSlug, { forceRefresh, perPage: Math.max(maxReleases, 15) }),
   ]);
 
   if (synced.error && synced.releases.length === 0) {
@@ -78,12 +78,10 @@ export async function GET(req: Request) {
     );
   }
 
-  // Detect distinct editions found across matched builds (e.g. Standard, Lite)
   const detectedEditions = Array.from(
     new Set(synced.releases.map((b) => b.edition).filter(Boolean))
   );
 
-  // Also list ALL installable asset filenames in latest release so admins can see what keywords to filter by
   const latestRaw = rawList.releases[0];
   const latestAllAssets = (latestRaw?.assets || [])
     .map((a) => String(a.name || "").trim())

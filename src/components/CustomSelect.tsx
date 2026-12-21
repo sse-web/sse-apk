@@ -160,7 +160,7 @@ export function CustomSelect({
                     }}
                     className={`apk-row flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs ${
                       active
-                        ? "bg-emerald-500/15 font-bold text-emerald-400"
+                        ? "apk-badge-latest font-bold"
                         : "apk-text-secondary"
                     }`}
                   >
