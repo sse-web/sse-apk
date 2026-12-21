@@ -25,6 +25,8 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Upload,
+  X,
 } from "lucide-react";
 import { useApkAuth } from "@/components/AuthProvider";
 import { AppIconBadge } from "@/components/AppIconBadge";
@@ -114,6 +116,16 @@ function isValidHttpUrl(val: string): boolean {
   }
 }
 
+function isValidIconValue(val: string): boolean {
+  const s = val.trim();
+  if (!s) return true;
+  if (isValidHttpUrl(s)) return true;
+  return (
+    /^data:image\/(png|webp|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(s) &&
+    s.length <= 350_000
+  );
+}
+
 function normalizeRepoText(raw: string): string {
   const cleaned = (raw || "")
     .trim()
@@ -199,6 +211,9 @@ export function AppWizardForm({
   const [descTab, setDescTab] = useState<"write" | "preview">("write");
   const [icon, setIcon] = useState("");
   const [iconSvg, setIconSvg] = useState("");
+  const [logoMode, setLogoMode] = useState<"upload" | "url" | "svg">("upload");
+  const [logoMeta, setLogoMeta] = useState<string | null>(null);
+  const [processingLogo, setProcessingLogo] = useState(false);
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
   const [screenshotInput, setScreenshotInput] = useState("");
@@ -265,6 +280,17 @@ export function AppWizardForm({
         setDescription(found.description || "");
         setIcon(found.icon || "");
         setIconSvg(found.iconSvg || "");
+        if (found.icon?.startsWith("data:image/")) {
+          setLogoMode("upload");
+          const kb = Math.round((found.icon.length * 3) / 4 / 1024);
+          setLogoMeta(`Saved PNG logo (~${kb} KB)`);
+        } else if (found.icon) {
+          setLogoMode("url");
+        } else if (found.iconSvg) {
+          setLogoMode("svg");
+        } else {
+          setLogoMode("upload");
+        }
         setWebsiteUrl(found.websiteUrl || "");
         setGithubUrl(found.githubUrl || "");
         setScreenshots(found.screenshots || []);
@@ -346,8 +372,8 @@ export function AppWizardForm({
       errs.push("Short Tagline (at least 5 characters) is required.");
     if (!/^#[0-9a-fA-F]{6}$/.test(accent.trim()))
       errs.push("Accent colour must be a 6-digit hex code (e.g. #10b981).");
-    if (icon.trim() && !isValidHttpUrl(icon))
-      errs.push("Icon URL must start with https:// or http://.");
+    if (icon.trim() && !isValidIconValue(icon))
+      errs.push("Logo must be a valid https:// image URL or an uploaded PNG/WebP/JPG.");
     if (websiteUrl.trim() && !isValidHttpUrl(websiteUrl))
       errs.push("Website URL must start with https:// or http://.");
     if (githubUrl.trim() && !isValidHttpUrl(githubUrl))
@@ -474,6 +500,66 @@ export function AppWizardForm({
     }
     setScreenshotInput("");
     setStepNotice(null);
+  }
+
+  async function handleLogoFileChange(file: File | null) {
+    if (!file) return;
+    if (!/^image\/(png|webp|jpeg|jpg)$/i.test(file.type)) {
+      setStepNotice("Please upload a PNG, WebP, or JPG logo image.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setStepNotice("Logo file is too large (max 5 MB before optimization).");
+      return;
+    }
+    setProcessingLogo(true);
+    setStepNotice(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.onload = () => {
+          const img = new window.Image();
+          img.onerror = () => reject(new Error("Invalid image file."));
+          img.onload = () => {
+            const maxDim = 256;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              reject(new Error("Canvas unavailable."));
+              return;
+            }
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const png = canvas.toDataURL("image/png");
+            resolve(png);
+          };
+          img.src = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
+
+      if (dataUrl.length > 345_000) {
+        setStepNotice(
+          "Optimized PNG is still too large. Please use a simpler or smaller PNG logo."
+        );
+        return;
+      }
+
+      setIcon(dataUrl);
+      setIconSvg("");
+      const kb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
+      setLogoMeta(`${file.name} · PNG (${kb} KB)`);
+    } catch {
+      setStepNotice("Could not process that PNG logo file.");
+    } finally {
+      setProcessingLogo(false);
+    }
   }
 
   function updateManualRelease(idx: number, patch: Partial<EditableRelease>) {
@@ -938,27 +1024,135 @@ export function AppWizardForm({
               </div>
             </div>
 
-            <div className="space-y-2.5 sm:col-span-8">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <input
-                  value={icon}
-                  onChange={(e) => setIcon(e.target.value)}
-                  placeholder="Icon Image URL (https://.../logo.png)"
-                  className="apk-input rounded-xl px-3 py-2 text-xs sm:col-span-2"
-                />
-                <input
-                  value={accent}
-                  onChange={(e) => setAccent(e.target.value)}
-                  placeholder="#10b981"
-                  className="apk-input rounded-xl px-3 py-2 font-mono text-xs"
-                />
+            <div className="space-y-3 sm:col-span-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="apk-card inline-flex rounded-xl p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setLogoMode("upload")}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 transition ${
+                      logoMode === "upload"
+                        ? "bg-emerald-600 text-white"
+                        : "apk-text-muted"
+                    }`}
+                  >
+                    <Upload className="h-3 w-3" />
+                    Upload PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogoMode("url")}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                      logoMode === "url"
+                        ? "bg-emerald-600 text-white"
+                        : "apk-text-muted"
+                    }`}
+                  >
+                    PNG / Image URL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogoMode("svg")}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 transition ${
+                      logoMode === "svg"
+                        ? "bg-emerald-600 text-white"
+                        : "apk-text-muted"
+                    }`}
+                  >
+                    Inline SVG
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    value={accent}
+                    onChange={(e) => setAccent(e.target.value)}
+                    placeholder="#10b981"
+                    aria-label="Accent hex color"
+                    className="apk-input w-24 rounded-xl px-2.5 py-1 font-mono text-[11px]"
+                  />
+                  {(icon || iconSvg) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIcon("");
+                        setIconSvg("");
+                        setLogoMeta(null);
+                      }}
+                      className="apk-btn-danger inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold"
+                    >
+                      <X className="h-3 w-3" />
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
-              <input
-                value={iconSvg}
-                onChange={(e) => setIconSvg(e.target.value)}
-                placeholder="Or paste raw <svg viewBox='0 0 24 24'>...</svg> (optional)"
-                className="apk-input w-full rounded-xl px-3 py-2 font-mono text-[11px]"
-              />
+
+              {logoMode === "upload" && (
+                <div className="apk-card flex flex-wrap items-center justify-between gap-3 rounded-xl border-dashed p-3">
+                  <div className="min-w-0">
+                    <div className="apk-text-primary text-xs font-extrabold">
+                      {logoMeta || "Upload a PNG logo from your device"}
+                    </div>
+                    <div className="apk-text-muted mt-0.5 text-[10px]">
+                      Supports transparent PNG, WebP, or JPG · Auto-optimized to
+                      256×256 PNG
+                    </div>
+                  </div>
+                  <label className="apk-btn-primary inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-[11px] font-extrabold">
+                    {processingLogo ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {processingLogo
+                        ? "Optimizing..."
+                        : icon.startsWith("data:image/")
+                          ? "Replace PNG"
+                          : "Choose PNG"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/webp,image/jpeg,.png,.webp,.jpg,.jpeg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        void handleLogoFileChange(f);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {logoMode === "url" && (
+                <input
+                  value={icon.startsWith("data:image/") ? "" : icon}
+                  onChange={(e) => {
+                    setIcon(e.target.value);
+                    setIconSvg("");
+                    setLogoMeta(null);
+                  }}
+                  placeholder="https://example.com/app-logo.png (PNG, WebP, or JPG URL)"
+                  className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                />
+              )}
+
+              {logoMode === "svg" && (
+                <input
+                  value={iconSvg}
+                  onChange={(e) => {
+                    setIconSvg(e.target.value);
+                    if (e.target.value.trim()) {
+                      setIcon("");
+                      setLogoMeta(null);
+                    }
+                  }}
+                  placeholder="Paste raw <svg viewBox='0 0 24 24'>...</svg>"
+                  className="apk-input w-full rounded-xl px-3 py-2 font-mono text-[11px]"
+                />
+              )}
             </div>
           </div>
 
