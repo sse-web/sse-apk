@@ -3,6 +3,7 @@ import {
   inferPlatformAndFormatFromFilename,
   isFilenameDeprecated,
   isInstallableReleaseAsset,
+  versionMatchesDeprecationRule,
 } from "./platforms";
 import type { FileFormat, GitHubSyncConfig, ReleaseBuildDTO } from "./types";
 
@@ -120,24 +121,27 @@ export async function fetchRawGitHubReleases(
   }
 
   const [owner, repo] = repoSlug.split("/");
-  const perPage = Math.max(1, Math.min(opts?.perPage ?? 20, 30));
-  const headers: Record<string, string> = {
+  const perPage = Math.max(1, Math.min(opts?.perPage ?? 100, 100));
+  const maxPages = perPage >= 100 ? 5 : 1;
+  const baseHeaders: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "User-Agent": "SSE-APK/2.0",
   };
   const ghToken = (process.env.GITHUB_API_TOKEN || "").trim();
-  if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+  if (ghToken) baseHeaders.Authorization = `Bearer ${ghToken}`;
+
+  const page1Headers: Record<string, string> = { ...baseHeaders };
   if (!opts?.forceRefresh && cached?.etag) {
-    headers["If-None-Match"] = cached.etag;
+    page1Headers["If-None-Match"] = cached.etag;
   }
 
   try {
     const res = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
         repo
-      )}/releases?per_page=${perPage}`,
+      )}/releases?per_page=${perPage}&page=1`,
       {
-        headers,
+        headers: page1Headers,
         cache: "no-store",
         signal: AbortSignal.timeout(10_000),
       }
@@ -173,10 +177,35 @@ export async function fetchRawGitHubReleases(
       };
     }
 
-    const json = (await res.json()) as RawGitHubRelease[];
-    const published = (Array.isArray(json) ? json : []).filter(
-      (r) => !r.draft && Boolean(r.tag_name)
-    );
+    const firstPage = (await res.json()) as RawGitHubRelease[];
+    const allRaw: RawGitHubRelease[] = Array.isArray(firstPage) ? [...firstPage] : [];
+
+    // Paginate remaining pages if page 1 was full (so ALL releases are fetched)
+    if (allRaw.length >= perPage && maxPages > 1) {
+      for (let page = 2; page <= maxPages; page++) {
+        try {
+          const nextRes = await fetch(
+            `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
+              repo
+            )}/releases?per_page=${perPage}&page=${page}`,
+            {
+              headers: baseHeaders,
+              cache: "no-store",
+              signal: AbortSignal.timeout(10_000),
+            }
+          );
+          if (!nextRes.ok) break;
+          const nextJson = (await nextRes.json()) as RawGitHubRelease[];
+          if (!Array.isArray(nextJson) || nextJson.length === 0) break;
+          allRaw.push(...nextJson);
+          if (nextJson.length < perPage) break;
+        } catch {
+          break;
+        }
+      }
+    }
+
+    const published = allRaw.filter((r) => !r.draft && Boolean(r.tag_name));
 
     const entry: RepoReleasesCacheEntry = {
       repoKey: key,
@@ -241,6 +270,7 @@ export async function syncAppReleasesFromGitHub(params: {
   releaseDownloadCounts?: Record<string, number>;
   forceRefresh?: boolean;
   includePrereleasesOverride?: boolean;
+  fetchAllReleases?: boolean;
   deprecatedVersions?: string[];
   deprecatedReleaseIds?: string[];
   deprecationReasons?: Record<string, string>;
@@ -257,12 +287,16 @@ export async function syncAppReleasesFromGitHub(params: {
     releaseDownloadCounts = {},
     forceRefresh,
     includePrereleasesOverride,
+    fetchAllReleases,
     deprecatedVersions = [],
     deprecatedReleaseIds = [],
     deprecationReasons = {},
   } = params;
 
-  const maxReleases = Math.max(1, Math.min(config.maxReleases || 10, 30));
+  const rawMax =
+    typeof config.maxReleases === "number" ? config.maxReleases : 0;
+  const fetchAll = Boolean(fetchAllReleases) || rawMax <= 0;
+  const maxReleases = fetchAll ? 500 : Math.max(1, Math.min(rawMax, 500));
   const includePrereleases =
     includePrereleasesOverride !== undefined
       ? includePrereleasesOverride
@@ -274,16 +308,16 @@ export async function syncAppReleasesFromGitHub(params: {
       : DEFAULT_SYNC_FORMATS
   );
 
-  const deprecatedVerSet = new Set(
-    deprecatedVersions.map((v) => v.trim().replace(/^v/i, "").toLowerCase())
-  );
+  const normalizedDepRules = deprecatedVersions
+    .map((v) => v.trim().replace(/^v/i, ""))
+    .filter(Boolean);
   const deprecatedIdSet = new Set(
     deprecatedReleaseIds.map((id) => id.trim())
   );
 
   const fetched = await fetchRawGitHubReleases(config.repo, {
     forceRefresh,
-    perPage: Math.max(maxReleases + 5, 15),
+    perPage: 100,
   });
 
   if (!fetched.ok) {
@@ -296,9 +330,10 @@ export async function syncAppReleasesFromGitHub(params: {
     };
   }
 
-  const eligibleReleases = fetched.releases
-    .filter((r) => includePrereleases || !r.prerelease)
-    .slice(0, maxReleases);
+  const filtered = fetched.releases.filter(
+    (r) => includePrereleases || !r.prerelease
+  );
+  const eligibleReleases = fetchAll ? filtered : filtered.slice(0, maxReleases);
 
   const builds: ReleaseBuildDTO[] = [];
   const releaseNotes: Record<string, string> = {};
@@ -313,8 +348,11 @@ export async function syncAppReleasesFromGitHub(params: {
     const notes = String(rel.body || "").trim().slice(0, 12_000);
     const createdAt =
       rel.published_at || rel.created_at || new Date().toISOString();
+    const matchedRule = normalizedDepRules.find((rule) =>
+      versionMatchesDeprecationRule(version, rule)
+    );
     const releaseDeprecated =
-      deprecatedVerSet.has(versionLow) || isGitHubReleaseMarkedDeprecated(rel);
+      Boolean(matchedRule) || isGitHubReleaseMarkedDeprecated(rel);
 
     const matchedForThisRelease: ReleaseBuildDTO[] = [];
 
@@ -363,7 +401,13 @@ export async function syncAppReleasesFromGitHub(params: {
         ? deprecationReasons[id] ||
           deprecationReasons[version] ||
           deprecationReasons[versionLow] ||
-          null
+          (matchedRule
+            ? deprecationReasons[matchedRule] ||
+              deprecationReasons[matchedRule.toLowerCase()]
+            : null) ||
+          (matchedRule && /[x*]/i.test(matchedRule)
+            ? `Blocked by deprecation rule v${matchedRule}`
+            : null)
         : null;
 
       matchedForThisRelease.push({

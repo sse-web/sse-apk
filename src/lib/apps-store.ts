@@ -9,6 +9,7 @@ import {
   compareVersionsDesc,
   detectEditionFromFilename,
   isFilenameDeprecated,
+  versionMatchesDeprecationRule,
 } from "./platforms";
 import { SEED_APK_APPS } from "./seed-apps";
 import type {
@@ -124,7 +125,10 @@ export function normalizeGitHubSyncConfig(
     includeFormats:
       includeFormats.length > 0 ? includeFormats : [...DEFAULT_SYNC_FORMATS],
     includePrereleases: Boolean(obj.includePrereleases),
-    maxReleases: Math.max(1, Math.min(Number(obj.maxReleases || 10), 30)),
+    maxReleases:
+      obj.maxReleases === undefined || obj.maxReleases === null
+        ? 0
+        : Math.max(0, Math.min(Number(obj.maxReleases) || 0, 500)),
   };
 }
 
@@ -218,18 +222,21 @@ export function applyReleaseStatusRules(
   deprecatedReleaseIds: string[],
   deprecationReasons: Record<string, string>
 ): ReleaseBuildDTO[] {
-  const depVerSet = new Set(
-    deprecatedVersions.map((v) => v.trim().replace(/^v/i, "").toLowerCase())
-  );
+  const normalizedDepRules = deprecatedVersions
+    .map((v) => v.trim().replace(/^v/i, ""))
+    .filter(Boolean);
   const depIdSet = new Set(deprecatedReleaseIds.map((id) => id.trim()));
 
-  // First pass: apply deprecation status
+  // First pass: apply deprecation status (supports exact & wildcard rules like 1.x, 1.1.x)
   const withDep = releases.map((r) => {
     const verClean = (r.version || "").trim().replace(/^v/i, "");
     const verLow = verClean.toLowerCase();
+    const matchedRule = normalizedDepRules.find((rule) =>
+      versionMatchesDeprecationRule(verClean, rule)
+    );
     const isDeprecated =
       Boolean(r.isDeprecated) ||
-      depVerSet.has(verLow) ||
+      Boolean(matchedRule) ||
       depIdSet.has(r.id) ||
       isFilenameDeprecated(r.fileName);
 
@@ -238,7 +245,13 @@ export function applyReleaseStatusRules(
         deprecationReasons[r.id] ||
         deprecationReasons[verClean] ||
         deprecationReasons[verLow] ||
-        null
+        (matchedRule
+          ? deprecationReasons[matchedRule] ||
+            deprecationReasons[matchedRule.toLowerCase()]
+          : null) ||
+        (matchedRule && /[x*]/i.test(matchedRule)
+          ? `Blocked by deprecation rule v${matchedRule}`
+          : null)
       : null;
 
     return {
@@ -457,6 +470,7 @@ async function hydrateWithGitHubSync(
     forceRefresh?: boolean;
     skipLiveSync?: boolean;
     includePrereleasesOverride?: boolean;
+    fetchAllReleases?: boolean;
   }
 ): Promise<ApkAppDTO> {
   if (opts?.skipLiveSync || !app.githubSync?.enabled || !app.githubSync.repo) {
@@ -474,6 +488,7 @@ async function hydrateWithGitHubSync(
     releaseDownloadCounts: remappedCounts,
     forceRefresh: Boolean(opts?.forceRefresh),
     includePrereleasesOverride: opts?.includePrereleasesOverride,
+    fetchAllReleases: opts?.fetchAllReleases,
     deprecatedVersions: app.deprecatedVersions,
     deprecatedReleaseIds: app.deprecatedReleaseIds,
     deprecationReasons: app.deprecationReasons,
@@ -585,6 +600,7 @@ export async function listApkApps(opts?: {
   forceRefresh?: boolean;
   skipLiveSync?: boolean;
   includePrereleasesOverride?: boolean;
+  fetchAllReleases?: boolean;
 }): Promise<ApkAppDTO[]> {
   const includeRawUrls = Boolean(opts?.includeRawUrls);
   if (!isMongoConfigured()) {

@@ -359,3 +359,128 @@ export function inferPlatformAndFormatFromFilename(fileName: string): {
   }
   return { platform: "other", fileFormat: "other", arch, edition };
 }
+
+
+/**
+ * Normalizes a version string or wildcard rule (strips leading "v" and lowercases).
+ */
+export function normalizeVersionRule(raw: string): string {
+  return String(raw || "")
+    .trim()
+    .replace(/^v/i, "")
+    .toLowerCase();
+}
+
+/**
+ * Checks whether a concrete release version (e.g. "1.1.4", "1.2.0-beta.1")
+ * matches a deprecation rule such as:
+ *   - exact: "1.1.4" or "v1.1.4"
+ *   - major wildcard: "1.x", "v1.x", "1.*", "1.x.x"
+ *   - minor wildcard: "1.1.x", "v1.1.x", "1.1.*"
+ */
+export function versionMatchesDeprecationRule(
+  version: string,
+  rule: string
+): boolean {
+  const v = normalizeVersionRule(version);
+  const r = normalizeVersionRule(rule);
+  if (!v || !r) return false;
+  if (v === r) return true;
+
+  // Strip trailing .x / .* segments (e.g. "1.x.x" -> prefix "1", "1.1.x" -> prefix "1.1")
+  const parts = r.split(".").filter(Boolean);
+  const hasWildcard = parts.some((p) => p === "x" || p === "*");
+  if (!hasWildcard) return false;
+
+  // Trim trailing wildcards to get prefix segments if all wildcards are trailing
+  let trimmed = [...parts];
+  while (
+    trimmed.length > 0 &&
+    (trimmed[trimmed.length - 1] === "x" || trimmed[trimmed.length - 1] === "*")
+  ) {
+    trimmed.pop();
+  }
+
+  if (trimmed.length === 0) {
+    // Rule was just "x" or "*" -> matches everything
+    return true;
+  }
+
+  // Build segment-by-segment regex
+  const regexParts = trimmed.map((seg) => {
+    if (seg === "x" || seg === "*") return "[^.\\-]+";
+    return seg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  });
+
+  // Match exact prefix or prefix followed by "." or "-" (so "1.1.x" matches "1.1.0" and "1.1-beta" but NOT "1.10.0")
+  const pattern = new RegExp(`^${regexParts.join("\\.")}(?:[.-]|$)`, "i");
+  return pattern.test(v);
+}
+
+export interface VersionPatternOption {
+  rule: string;
+  displayLabel: string;
+  kind: "major" | "minor" | "exact";
+  matchedVersions: string[];
+}
+
+/**
+ * Generates checkbox/combobox deprecation options (major v1.x, minor v1.1.x, exact v1.1.4)
+ * from a list of concrete release versions.
+ */
+export function buildVersionPatternOptions(
+  versions: string[]
+): VersionPatternOption[] {
+  const uniqueVersions = Array.from(
+    new Set(versions.map((v) => String(v || "").trim().replace(/^v/i, "")).filter(Boolean))
+  ).sort(compareVersionsDesc);
+
+  const majorMap = new Map<string, string[]>();
+  const minorMap = new Map<string, string[]>();
+
+  for (const ver of uniqueVersions) {
+    const core = ver.split("-")[0];
+    const segs = core.split(".").filter(Boolean);
+    if (segs.length >= 1 && /^\d+$/.test(segs[0])) {
+      const majRule = `${segs[0]}.x`;
+      if (!majorMap.has(majRule)) majorMap.set(majRule, []);
+      majorMap.get(majRule)!.push(ver);
+    }
+    if (segs.length >= 2 && /^\d+$/.test(segs[0]) && /^\d+$/.test(segs[1])) {
+      const minRule = `${segs[0]}.${segs[1]}.x`;
+      if (!minorMap.has(minRule)) minorMap.set(minRule, []);
+      minorMap.get(minRule)!.push(ver);
+    }
+  }
+
+  const out: VersionPatternOption[] = [];
+
+  for (const [rule, matched] of majorMap.entries()) {
+    out.push({
+      rule,
+      displayLabel: `v${rule}`,
+      kind: "major",
+      matchedVersions: matched,
+    });
+  }
+
+  for (const [rule, matched] of minorMap.entries()) {
+    out.push({
+      rule,
+      displayLabel: `v${rule}`,
+      kind: "minor",
+      matchedVersions: matched,
+    });
+  }
+
+  for (const ver of uniqueVersions) {
+    out.push({
+      rule: ver,
+      displayLabel: `v${ver}`,
+      kind: "exact",
+      matchedVersions: [ver],
+    });
+  }
+
+  return out;
+}

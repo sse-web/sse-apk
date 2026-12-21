@@ -74,7 +74,7 @@ const githubSyncSchema = z
     excludeKeywords: z.array(z.string().trim().max(60)).max(12).default([]),
     includeFormats: z.array(formatEnum).max(13).default([]),
     includePrereleases: z.boolean().default(true),
-    maxReleases: z.number().int().min(1).max(30).default(10),
+    maxReleases: z.number().int().min(0).max(500).default(0),
   })
   .nullable()
   .optional();

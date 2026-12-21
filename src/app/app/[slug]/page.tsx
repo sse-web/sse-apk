@@ -33,6 +33,7 @@ import {
 import { useApkAuth } from "@/components/AuthProvider";
 import { AppIconBadge } from "@/components/AppIconBadge";
 import { ChecksumVerifier } from "@/components/ChecksumVerifier";
+import { DeprecationRulePicker } from "@/components/DeprecationRulePicker";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { QrDownloadModal } from "@/components/QrDownloadModal";
@@ -41,6 +42,7 @@ import {
   compareVersionsDesc,
   formatExtLabel,
   pickBestReleaseForPlatform,
+  versionMatchesDeprecationRule,
 } from "@/lib/platforms";
 import type { ApkAppDTO, FileFormat, PlatformId, ReleaseBuildDTO } from "@/lib/types";
 
@@ -73,6 +75,7 @@ function AppDetailInner() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [mutatingDepKey, setMutatingDepKey] = useState<string | null>(null);
+  const [showDepManager, setShowDepManager] = useState(false);
 
   const [selectedTab, setSelectedTab] = useState<PlatformId | "all">("android");
   const [selectedChannel, setSelectedChannel] = useState<ChannelFilter>("all");
@@ -223,6 +226,45 @@ function AppDetailInner() {
       setBanner({ msg: "Network error during GitHub sync.", isError: true });
     } finally {
       setSyncing(false);
+    }
+  }
+
+  /** Admin combobox/checkbox bulk save for deprecation rules (e.g. v1.x, v1.1.x, exact versions) */
+  async function handleSaveDeprecationRules(nextRules: string[]) {
+    if (!app || !user?.isAdmin) return;
+    setMutatingDepKey("rules-bulk");
+    try {
+      const res = await fetch("/api/admin/apps", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: app.slug,
+          deprecatedVersions: nextRules,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBanner({
+          msg: j.error || "Could not update deprecation rules.",
+          isError: true,
+        });
+        return;
+      }
+      await loadApp();
+      setBanner({
+        msg:
+          nextRules.length > 0
+            ? `Updated deprecation rules: ${nextRules.map((r) => "v" + r).join(", ")}`
+            : "All version deprecation rules cleared.",
+      });
+    } catch {
+      setBanner({
+        msg: "Network error while updating deprecation rules.",
+        isError: true,
+      });
+    } finally {
+      setMutatingDepKey(null);
     }
   }
 
@@ -394,7 +436,7 @@ function AppDetailInner() {
       const allFilesDeprecated =
         g.files.length > 0 && g.files.every((f) => f.isDeprecated);
       const versionMarkedDeprecated = (app.deprecatedVersions || []).some(
-        (v) => v.toLowerCase() === g.version.toLowerCase()
+        (rule) => versionMatchesDeprecationRule(g.version, rule)
       );
       const isDeprecated = allFilesDeprecated || versionMarkedDeprecated;
       return {
@@ -1201,6 +1243,57 @@ function AppDetailInner() {
               </div>
             )}
           </div>
+
+          {user?.isAdmin && (
+            <div className="mt-4 border-t border-[var(--apk-border)] pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDepManager((v) => !v)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                    showDepManager
+                      ? "apk-pill-rose-active"
+                      : "apk-btn-secondary"
+                  }`}
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  <span>
+                    Manage Deprecated Versions (v1.x / v1.1.x)
+                    {(app.deprecatedVersions || []).length > 0
+                      ? ` · ${app.deprecatedVersions.length} rule${
+                          app.deprecatedVersions.length === 1 ? "" : "s"
+                        }`
+                      : ""}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      showDepManager ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {mutatingDepKey === "rules-bulk" && (
+                  <span className="apk-text-muted inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Saving rules...
+                  </span>
+                )}
+              </div>
+
+              {showDepManager && (
+                <div className="apk-deprecated-card mt-3 rounded-2xl p-4">
+                  <DeprecationRulePicker
+                    compact
+                    availableVersions={versionGroups.map((g) => g.version)}
+                    selectedRules={app.deprecatedVersions || []}
+                    disabled={mutatingDepKey !== null}
+                    onChange={(nextRules) =>
+                      void handleSaveDeprecationRules(nextRules)
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

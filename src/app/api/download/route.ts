@@ -53,6 +53,7 @@ export async function GET(req: Request) {
     includeUnpublished: sess.user.isAdmin,
     includeRawUrls: true,
     includePrereleasesOverride: Boolean(releaseId),
+    fetchAllReleases: Boolean(releaseId),
   });
   if (!app) {
     return NextResponse.json(

@@ -48,10 +48,11 @@ export async function GET(req: Request) {
   const includeFormats =
     rawFormats.length > 0 ? rawFormats : DEFAULT_SYNC_FORMATS;
   const includePrereleases = searchParams.get("prereleases") === "1";
-  const maxReleases = Math.max(
-    1,
-    Math.min(Number(searchParams.get("maxReleases") || 10), 30)
-  );
+  const rawMaxParam = searchParams.get("maxReleases");
+  const maxReleases =
+    rawMaxParam === null || rawMaxParam === "" || Number(rawMaxParam) <= 0
+      ? 0
+      : Math.max(1, Math.min(Number(rawMaxParam) || 0, 500));
   const forceRefresh = searchParams.get("refresh") === "1";
 
   const [synced, rawList] = await Promise.all([
@@ -67,8 +68,9 @@ export async function GET(req: Request) {
       },
       includeRawUrls: true,
       forceRefresh,
+      fetchAllReleases: maxReleases === 0,
     }),
-    fetchRawGitHubReleases(repoSlug, { forceRefresh, perPage: Math.max(maxReleases, 15) }),
+    fetchRawGitHubReleases(repoSlug, { forceRefresh, perPage: 100 }),
   ]);
 
   if (synced.error && synced.releases.length === 0) {

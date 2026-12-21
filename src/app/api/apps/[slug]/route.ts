@@ -23,6 +23,7 @@ export async function GET(
     includeUnpublished: false,
     includeRawUrls: false,
     includePrereleasesOverride,
+    fetchAllReleases: true,
   });
   if (!app) {
     return NextResponse.json(

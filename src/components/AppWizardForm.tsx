@@ -31,6 +31,7 @@ import {
 import { useApkAuth } from "@/components/AuthProvider";
 import { AppIconBadge } from "@/components/AppIconBadge";
 import { CustomSelect } from "@/components/CustomSelect";
+import { DeprecationRulePicker } from "@/components/DeprecationRulePicker";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import {
@@ -143,15 +144,6 @@ function parseKeywords(raw: string): string[] {
     .filter(Boolean);
 }
 
-function parseVersionTags(raw: string): string[] {
-  const set = new Set<string>();
-  for (const part of raw.split(",")) {
-    const clean = part.trim().replace(/^v/i, "");
-    if (clean) set.add(clean);
-  }
-  return Array.from(set);
-}
-
 function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
   const fmt: FileFormat =
     platform === "windows"
@@ -236,12 +228,13 @@ export function AppWizardForm({
     ...DEFAULT_SYNC_FORMATS,
   ]);
   const [syncPrereleases, setSyncPrereleases] = useState(true);
-  const [syncMaxReleases, setSyncMaxReleases] = useState(10);
+  const [syncMaxReleases, setSyncMaxReleases] = useState(0);
   const [testingSync, setTestingSync] = useState(false);
   const [syncPreview, setSyncPreview] = useState<LivePreviewResult | null>(null);
 
   // Step 3B: Deprecated Versions / Build Blocking Controls
-  const [deprecatedVersionsRaw, setDeprecatedVersionsRaw] = useState("");
+  const [deprecatedVersions, setDeprecatedVersions] = useState<string[]>([]);
+  const [existingVersions, setExistingVersions] = useState<string[]>([]);
   const [deprecatedReleaseIds, setDeprecatedReleaseIds] = useState<string[]>([]);
   const [deprecationReasons, setDeprecationReasons] = useState<
     Record<string, string>
@@ -303,7 +296,8 @@ export function AppWizardForm({
         setFeatured(found.featured);
         setSortOrder(found.sortOrder ?? 100);
         setReleaseNotes(found.releaseNotes || {});
-        setDeprecatedVersionsRaw((found.deprecatedVersions || []).join(", "));
+        setDeprecatedVersions(found.deprecatedVersions || []);
+        setExistingVersions(Array.from(new Set(found.releases.map((r) => r.version).filter(Boolean))));
         setDeprecatedReleaseIds(found.deprecatedReleaseIds || []);
         setDeprecationReasons(found.deprecationReasons || {});
 
@@ -318,7 +312,7 @@ export function AppWizardForm({
               : [...DEFAULT_SYNC_FORMATS]
           );
           setSyncPrereleases(found.githubSync.includePrereleases !== false);
-          setSyncMaxReleases(found.githubSync.maxReleases || 10);
+          setSyncMaxReleases(typeof found.githubSync.maxReleases === "number" ? found.githubSync.maxReleases : 0);
         } else {
           setSyncEnabled(false);
           setSyncRepo(found.githubUrl || "");
@@ -398,10 +392,20 @@ export function AppWizardForm({
     [syncRepo]
   );
 
-  const parsedDeprecatedVersions = useMemo(
-    () => parseVersionTags(deprecatedVersionsRaw),
-    [deprecatedVersionsRaw]
-  );
+  const parsedDeprecatedVersions = deprecatedVersions;
+
+  const availableVersionsForPicker = useMemo(() => {
+    const set = new Set<string>(existingVersions);
+    for (const r of manualReleases) {
+      if (r.version.trim()) set.add(r.version.trim().replace(/^v/i, ""));
+    }
+    if (syncPreview?.builds) {
+      for (const b of syncPreview.builds) {
+        if (b.version.trim()) set.add(b.version.trim().replace(/^v/i, ""));
+      }
+    }
+    return Array.from(set);
+  }, [existingVersions, manualReleases, syncPreview]);
 
   const step3Issues = useMemo(() => {
     const errs: string[] = [];
@@ -1409,21 +1413,40 @@ export function AppWizardForm({
                     />
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                      Max Releases (1–30)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={syncMaxReleases}
-                      onChange={(e) =>
-                        setSyncMaxReleases(
-                          Math.max(1, Math.min(30, Number(e.target.value) || 10))
-                        )
-                      }
-                      className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
-                    />
+                    <div className="mb-1 flex items-center justify-between gap-1">
+                      <label className="apk-text-secondary text-xs font-bold">
+                        Releases Limit
+                      </label>
+                      <label className="apk-accent-emerald inline-flex cursor-pointer items-center gap-1 text-[10px] font-extrabold">
+                        <input
+                          type="checkbox"
+                          checked={syncMaxReleases === 0}
+                          onChange={(e) =>
+                            setSyncMaxReleases(e.target.checked ? 0 : 25)
+                          }
+                          className="h-3.5 w-3.5 accent-emerald-600"
+                        />
+                        All
+                      </label>
+                    </div>
+                    {syncMaxReleases === 0 ? (
+                      <div className="apk-card apk-accent-emerald rounded-xl px-3 py-2 font-mono text-xs font-extrabold">
+                        All Releases
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        value={syncMaxReleases}
+                        onChange={(e) =>
+                          setSyncMaxReleases(
+                            Math.max(1, Math.min(500, Number(e.target.value) || 25))
+                          )
+                        }
+                        className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+                      />
+                    )}
                   </div>
                   <div className="flex items-end pb-2 sm:col-span-3">
                     <label className="apk-text-secondary flex cursor-pointer items-center gap-2 text-xs font-bold">
@@ -1649,29 +1672,11 @@ export function AppWizardForm({
               strictly disabled. You can also 1-click Deprecate / Restore any
               version or individual APK directly on the app page.
             </p>
-            <div>
-              <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                Deprecated Version Tags (comma-separated, optional)
-              </label>
-              <input
-                value={deprecatedVersionsRaw}
-                onChange={(e) => setDeprecatedVersionsRaw(e.target.value)}
-                placeholder="e.g. 1.0.0, 0.9.5-beta"
-                className="apk-input w-full rounded-xl px-3.5 py-2 font-mono text-xs"
-              />
-            </div>
-            {parsedDeprecatedVersions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {parsedDeprecatedVersions.map((ver) => (
-                  <span
-                    key={ver}
-                    className="apk-badge-deprecated inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold"
-                  >
-                    <Ban className="h-2.5 w-2.5" />v{ver}
-                  </span>
-                ))}
-              </div>
-            )}
+            <DeprecationRulePicker
+              availableVersions={availableVersionsForPicker}
+              selectedRules={deprecatedVersions}
+              onChange={setDeprecatedVersions}
+            />
           </div>
 
           {/* Optional Manual Direct Files Section */}
@@ -2047,8 +2052,8 @@ export function AppWizardForm({
                     <div className="flex justify-between gap-2">
                       <span className="apk-text-muted">Pre-releases</span>
                       <span className="apk-text-primary font-bold">
-                        {syncPrereleases ? "Included" : "Stable only"} (up to{" "}
-                        {syncMaxReleases} releases)
+                        {syncPrereleases ? "Included" : "Stable only"} ·{" "}
+                        {syncMaxReleases === 0 ? "All releases" : `up to ${syncMaxReleases} releases`}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
