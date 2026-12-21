@@ -12,7 +12,13 @@ export interface SeedApkApp {
   websiteUrl: string | null;
   githubUrl: string | null;
   availablePlatforms: PlatformId[];
-  releases: Array<Omit<ReleaseBuildDTO, "hasDownloadUrl"> & { downloadUrl: string }>;
+  releases: Array<
+    Omit<ReleaseBuildDTO, "hasDownloadUrl" | "isDeprecated"> & {
+      downloadUrl: string;
+      isDeprecated?: boolean;
+      deprecationReason?: string | null;
+    }
+  >;
   featured: boolean;
   published: boolean;
   totalDownloads: number;

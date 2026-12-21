@@ -4,6 +4,9 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import {
   listApkApps,
+  normalizeDeprecatedReleaseIds,
+  normalizeDeprecatedVersions,
+  normalizeDeprecationReasons,
   normalizeGitHubSyncConfig,
   normalizePlatformList,
   normalizeReleaseNotesMap,
@@ -49,8 +52,10 @@ const releaseSchema = z.object({
   sha256: z.string().trim().max(128).optional().nullable(),
   minOsVersion: z.string().trim().max(80).optional().nullable(),
   changelog: z.string().trim().max(8000).optional().default(""),
-  isLatest: z.boolean().optional().default(true),
+  isLatest: z.boolean().optional().default(false),
   isPrerelease: z.boolean().optional().default(false),
+  isDeprecated: z.boolean().optional().default(false),
+  deprecationReason: z.string().trim().max(300).optional().nullable(),
   downloadCount: z.number().int().min(0).optional().default(0),
   source: z.enum(["github", "manual"]).optional().default("manual"),
   downloadUrl: z
@@ -67,8 +72,8 @@ const githubSyncSchema = z
     includeKeywords: z.array(z.string().trim().max(60)).max(12).default([]),
     excludeKeywords: z.array(z.string().trim().max(60)).max(12).default([]),
     includeFormats: z.array(formatEnum).max(13).default([]),
-    includePrereleases: z.boolean().default(false),
-    maxReleases: z.number().int().min(1).max(12).default(5),
+    includePrereleases: z.boolean().default(true),
+    maxReleases: z.number().int().min(1).max(30).default(10),
   })
   .nullable()
   .optional();
@@ -92,6 +97,9 @@ const appBodySchema = z.object({
   screenshots: z.array(z.string().trim().url()).max(6).optional().default([]),
   githubSync: githubSyncSchema,
   releaseNotes: z.record(z.string(), z.string().max(12_000)).optional(),
+  deprecatedVersions: z.array(z.string().trim().max(40)).max(100).optional(),
+  deprecatedReleaseIds: z.array(z.string().trim().max(80)).max(200).optional(),
+  deprecationReasons: z.record(z.string(), z.string().max(300)).optional(),
   availablePlatforms: z
     .array(z.enum(["android", "windows", "macos", "linux", "ios", "other"]))
     .optional()
@@ -113,7 +121,6 @@ function compactReleasesAndNotes(
   now: Date
 ) {
   const releaseNotes = normalizeReleaseNotesMap(existingNotes);
-  // Keep only manual builds in MongoDB (auto-fetched GitHub builds are hydrated live!)
   const manualOnly = rawReleases.filter((r) => r.source !== "github");
 
   const releases = manualOnly.map((r) => {
@@ -131,8 +138,10 @@ function compactReleasesAndNotes(
         `${slug}-${r.platform}-${crypto.randomBytes(3).toString("hex")}`,
       sha256: r.sha256 || null,
       minOsVersion: r.minOsVersion || null,
-      // Do not duplicate the full version changelog on every single asset object
-      changelog: rawCl && rawCl === releaseNotes[cleanVer] ? "" : rawCl.slice(0, 600),
+      isDeprecated: Boolean(r.isDeprecated),
+      deprecationReason: r.deprecationReason?.trim() || null,
+      changelog:
+        rawCl && rawCl === releaseNotes[cleanVer] ? "" : rawCl.slice(0, 600),
       source: "manual" as const,
       createdAt: r.createdAt || now.toISOString(),
     };
@@ -152,6 +161,7 @@ export async function GET() {
   const apps = await listApkApps({
     includeUnpublished: true,
     includeRawUrls: true,
+    includePrereleasesOverride: true,
   });
   const categories = Array.from(
     new Set(apps.map((a) => a.category).filter(Boolean))
@@ -206,7 +216,10 @@ export async function POST(req: Request) {
 
   if (!normalizedSync?.enabled && releases.length === 0) {
     return NextResponse.json(
-      { error: "Enable GitHub Auto-Fetch OR add at least 1 downloadable release file." },
+      {
+        error:
+          "Enable GitHub Auto-Fetch OR add at least 1 downloadable release file.",
+      },
       { status: 400, headers: NO_CACHE }
     );
   }
@@ -230,6 +243,11 @@ export async function POST(req: Request) {
     screenshots: d.screenshots || [],
     githubSync: normalizedSync,
     releaseNotes,
+    deprecatedVersions: normalizeDeprecatedVersions(d.deprecatedVersions || []),
+    deprecatedReleaseIds: normalizeDeprecatedReleaseIds(
+      d.deprecatedReleaseIds || []
+    ),
+    deprecationReasons: normalizeDeprecationReasons(d.deprecationReasons || {}),
     availablePlatforms,
     releases,
     releaseDownloadCounts: {},
@@ -245,7 +263,10 @@ export async function POST(req: Request) {
     invalidateGitHubRepoCache(normalizedSync.repo);
   }
 
-  return NextResponse.json({ ok: true, slug }, { status: 201, headers: NO_CACHE });
+  return NextResponse.json(
+    { ok: true, slug },
+    { status: 201, headers: NO_CACHE }
+  );
 }
 
 export async function PATCH(req: Request) {
@@ -295,6 +316,22 @@ export async function PATCH(req: Request) {
   if (d.featured !== undefined) updates.featured = d.featured;
   if (d.published !== undefined) updates.published = d.published;
   if (d.sortOrder !== undefined) updates.sortOrder = d.sortOrder;
+
+  if (d.deprecatedVersions !== undefined) {
+    updates.deprecatedVersions = normalizeDeprecatedVersions(
+      d.deprecatedVersions
+    );
+  }
+  if (d.deprecatedReleaseIds !== undefined) {
+    updates.deprecatedReleaseIds = normalizeDeprecatedReleaseIds(
+      d.deprecatedReleaseIds
+    );
+  }
+  if (d.deprecationReasons !== undefined) {
+    updates.deprecationReasons = normalizeDeprecationReasons(
+      d.deprecationReasons
+    );
+  }
 
   if (d.githubSync !== undefined) {
     const normSync = normalizeGitHubSyncConfig(d.githubSync);

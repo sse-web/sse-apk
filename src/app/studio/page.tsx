@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Ban,
   Check,
   CheckCircle2,
   Copy,
@@ -164,7 +165,7 @@ export default function ApkStudioDashboardPage() {
   if (!user?.isAdmin) {
     return (
       <div className="apk-card mx-auto mt-12 max-w-md space-y-4 rounded-3xl p-8 text-center">
-        <Lock className="mx-auto h-9 w-9 text-rose-400" />
+        <Lock className="apk-accent-rose mx-auto h-9 w-9" />
         <h1 className="apk-text-primary text-lg font-black">
           Admin Studio Access Required
         </h1>
@@ -174,7 +175,7 @@ export default function ApkStudioDashboardPage() {
         </p>
         <Link
           href="/"
-          className="inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white"
+          className="apk-btn-primary inline-block rounded-xl px-5 py-2.5 text-xs font-extrabold"
         >
           Back to SSE APK
         </Link>
@@ -187,7 +188,7 @@ export default function ApkStudioDashboardPage() {
       <section className="apk-hero space-y-5 rounded-3xl p-6 sm:p-8">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+            <span className="apk-badge-live inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
               <Wrench className="h-3 w-3" />
               SSE APK Publisher Studio
             </span>
@@ -196,7 +197,7 @@ export default function ApkStudioDashboardPage() {
             </h1>
             <p className="apk-text-secondary mt-1 text-xs">
               Connect any GitHub repo to auto-fetch APKs/EXEs/IPAs live with
-              keyword &amp; format filters (no DB bloat).
+              pre-release &amp; deprecation controls.
             </p>
           </div>
 
@@ -206,10 +207,10 @@ export default function ApkStudioDashboardPage() {
                 type="button"
                 disabled={syncingAll}
                 onClick={() => void handleSync()}
-                className="apk-inset apk-text-primary inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold hover:border-cyan-500 disabled:opacity-50"
+                className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold disabled:opacity-50"
               >
                 <RefreshCw
-                  className={`h-4 w-4 text-cyan-400 ${
+                  className={`apk-accent-cyan h-4 w-4 ${
                     syncingAll ? "animate-spin" : ""
                   }`}
                 />
@@ -218,7 +219,7 @@ export default function ApkStudioDashboardPage() {
             )}
             <Link
               href="/app/add"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"
+              className="apk-btn-primary inline-flex shrink-0 items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs font-extrabold"
             >
               <Plus className="h-4 w-4" />
               Add New App
@@ -228,7 +229,7 @@ export default function ApkStudioDashboardPage() {
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="apk-inset rounded-2xl px-4 py-3">
-            <div className="apk-text-muted text-[10px] font-bold uppercase">
+            <div className="apk-text-muted text-[10px] font-bold uppercase tracking-wider">
               Total Apps
             </div>
             <div className="apk-text-primary mt-0.5 text-xl font-black">
@@ -236,26 +237,26 @@ export default function ApkStudioDashboardPage() {
             </div>
           </div>
           <div className="apk-inset rounded-2xl px-4 py-3">
-            <div className="apk-text-muted text-[10px] font-bold uppercase">
+            <div className="apk-text-muted text-[10px] font-bold uppercase tracking-wider">
               Auto-Synced
             </div>
-            <div className="mt-0.5 text-xl font-black text-cyan-400">
+            <div className="apk-accent-cyan mt-0.5 text-xl font-black">
               {autoSyncedCount}
             </div>
           </div>
           <div className="apk-inset rounded-2xl px-4 py-3">
-            <div className="apk-text-muted text-[10px] font-bold uppercase">
+            <div className="apk-text-muted text-[10px] font-bold uppercase tracking-wider">
               Live Files
             </div>
-            <div className="mt-0.5 text-xl font-black text-sky-400">
+            <div className="apk-accent-sky mt-0.5 text-xl font-black">
               {totalFiles}
             </div>
           </div>
           <div className="apk-inset rounded-2xl px-4 py-3">
-            <div className="apk-text-muted text-[10px] font-bold uppercase">
+            <div className="apk-text-muted text-[10px] font-bold uppercase tracking-wider">
               Downloads
             </div>
-            <div className="mt-0.5 text-xl font-black text-emerald-400">
+            <div className="apk-accent-emerald mt-0.5 text-xl font-black">
               {totalDownloads}
             </div>
           </div>
@@ -263,7 +264,7 @@ export default function ApkStudioDashboardPage() {
       </section>
 
       {toast && (
-        <div className="apk-card flex items-center gap-2 rounded-2xl border-emerald-500/40 px-4 py-3 text-xs font-bold text-emerald-400">
+        <div className="apk-badge-latest flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {toast}
         </div>
@@ -272,12 +273,12 @@ export default function ApkStudioDashboardPage() {
       {/* Optional GitHub Webhook Info Strip */}
       <div className="apk-card flex flex-col justify-between gap-3 rounded-2xl p-4 sm:flex-row sm:items-center">
         <div className="flex items-start gap-2.5 text-xs">
-          <Webhook className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+          <Webhook className="apk-accent-cyan mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <div className="apk-text-primary font-extrabold">
               Instant GitHub Release Webhook (Optional)
             </div>
-            <p className="apk-text-muted text-[11px]">
+            <p className="apk-text-secondary text-[11px]">
               Add this URL under GitHub Repo → Settings → Webhooks (event:{" "}
               <strong>Releases</strong>) for instant cache refresh when you
               publish a new APK.
@@ -291,16 +292,16 @@ export default function ApkStudioDashboardPage() {
             setCopiedWebhook(true);
             window.setTimeout(() => setCopiedWebhook(false), 1600);
           }}
-          className="apk-inset apk-text-primary inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-bold hover:border-cyan-500"
+          className="apk-btn-secondary inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-bold"
         >
           {copiedWebhook ? (
             <>
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-emerald-400">Copied URL</span>
+              <Check className="apk-accent-emerald h-3.5 w-3.5" />
+              <span className="apk-accent-emerald">Copied URL</span>
             </>
           ) : (
             <>
-              <Copy className="h-3.5 w-3.5 text-cyan-400" />
+              <Copy className="apk-accent-cyan h-3.5 w-3.5" />
               <span>Copy Webhook URL</span>
             </>
           )}
@@ -339,7 +340,7 @@ export default function ApkStudioDashboardPage() {
           </div>
           <Link
             href="/app/add"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white"
+            className="apk-btn-primary mt-4 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold"
           >
             <Plus className="h-3.5 w-3.5" />
             Add First App
@@ -347,140 +348,151 @@ export default function ApkStudioDashboardPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {filtered.map((app) => (
-            <div
-              key={app.slug}
-              className={`apk-card flex flex-col justify-between gap-4 rounded-3xl p-5 ${
-                app.published ? "" : "opacity-70"
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <AppIconBadge
-                  name={app.name}
-                  accent={app.accent}
-                  icon={app.icon}
-                  iconSvg={app.iconSvg}
-                  size="md"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link
-                      href={`/app/${encodeURIComponent(app.slug)}`}
-                      className="apk-text-primary truncate text-sm font-black hover:text-emerald-400"
-                    >
-                      {app.name}
-                    </Link>
-                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                      {app.category}
-                    </span>
-                    {app.githubSync?.enabled && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-cyan-400">
-                        <RefreshCw className="h-2.5 w-2.5" />
-                        Auto-Fetch
-                      </span>
-                    )}
-                    {!app.published && (
-                      <span className="rounded-md bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-400">
-                        Draft
-                      </span>
-                    )}
-                    {app.featured && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-400">
-                        <Sparkles className="h-2.5 w-2.5" />
-                        Featured
-                      </span>
-                    )}
-                  </div>
-                  <div className="apk-text-muted font-mono text-[11px]">
-                    {app.releases.length} files · {app.totalDownloads} downloads
-                  </div>
-                  {app.githubSync?.enabled && (
-                    <div className="truncate font-mono text-[10px] text-cyan-400">
-                      Repo: {app.githubSync.repo}
-                      {app.githubSync.includeKeywords.length > 0
-                        ? ` · +[${app.githubSync.includeKeywords.join(",")}]`
-                        : ""}
-                      {app.githubSync.excludeKeywords.length > 0
-                        ? ` · -[${app.githubSync.excludeKeywords.join(",")}]`
-                        : ""}
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {app.availablePlatforms.map((p) => (
-                      <span
-                        key={p}
-                        className="apk-inset apk-text-secondary inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+          {filtered.map((app) => {
+            const depCount = app.releases.filter((r) => r.isDeprecated).length;
+            return (
+              <div
+                key={app.slug}
+                className={`apk-card flex flex-col justify-between gap-4 rounded-3xl p-5 ${
+                  app.published ? "" : "opacity-75"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <AppIconBadge
+                    name={app.name}
+                    accent={app.accent}
+                    icon={app.icon}
+                    iconSvg={app.iconSvg}
+                    size="md"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        href={`/app/${encodeURIComponent(app.slug)}`}
+                        className="apk-text-primary truncate text-sm font-black hover:underline"
                       >
-                        <PlatformIcon platform={p} className="h-3 w-3" />
-                        {PLATFORM_MAP[p].shortLabel}
+                        {app.name}
+                      </Link>
+                      <span className="apk-badge-latest rounded-md px-2 py-0.5 text-[10px] font-bold">
+                        {app.category}
                       </span>
-                    ))}
+                      {app.githubSync?.enabled && (
+                        <span className="apk-badge-live inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-extrabold">
+                          <RefreshCw className="h-2.5 w-2.5" />
+                          Auto-Fetch
+                        </span>
+                      )}
+                      {!app.published && (
+                        <span className="apk-badge-deprecated rounded-md px-2 py-0.5 text-[10px] font-bold">
+                          Draft
+                        </span>
+                      )}
+                      {app.featured && (
+                        <span className="apk-badge-prerelease inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9px] font-bold">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          Featured
+                        </span>
+                      )}
+                      {depCount > 0 && (
+                        <span className="apk-badge-deprecated inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9px] font-bold">
+                          <Ban className="h-2.5 w-2.5" />
+                          {depCount} Deprecated
+                        </span>
+                      )}
+                    </div>
+                    <div className="apk-text-muted font-mono text-[11px]">
+                      {app.releases.length} files · {app.totalDownloads} downloads
+                    </div>
+                    {app.githubSync?.enabled && (
+                      <div className="apk-accent-cyan truncate font-mono text-[10px] font-semibold">
+                        Repo: {app.githubSync.repo}
+                        {app.githubSync.includeKeywords.length > 0
+                          ? ` · +[${app.githubSync.includeKeywords.join(",")}]`
+                          : ""}
+                        {app.githubSync.excludeKeywords.length > 0
+                          ? ` · -[${app.githubSync.excludeKeywords.join(",")}]`
+                          : ""}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {app.availablePlatforms.map((p) => (
+                        <span
+                          key={p}
+                          className="apk-inset apk-text-secondary inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                        >
+                          <span style={{ color: PLATFORM_MAP[p].accent }}>
+                            <PlatformIcon platform={p} className="h-3 w-3" />
+                          </span>
+                          {PLATFORM_MAP[p].shortLabel}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="apk-divider flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-                {app.githubSync?.enabled && (
+                <div className="apk-divider flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+                  {app.githubSync?.enabled && (
+                    <button
+                      type="button"
+                      disabled={busySlug === app.slug}
+                      onClick={() => void handleSync(app.slug)}
+                      className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold"
+                    >
+                      <RefreshCw
+                        className={`apk-accent-cyan h-3 w-3 ${
+                          busySlug === app.slug ? "animate-spin" : ""
+                        }`}
+                      />
+                      Sync
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busySlug === app.slug}
-                    onClick={() => void handleSync(app.slug)}
-                    className="apk-inset apk-text-primary inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold hover:border-cyan-500"
+                    onClick={() =>
+                      void quickToggle(app, { published: !app.published })
+                    }
+                    className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold"
                   >
-                    <RefreshCw
-                      className={`h-3 w-3 text-cyan-400 ${
-                        busySlug === app.slug ? "animate-spin" : ""
-                      }`}
-                    />
-                    Sync
+                    {app.published ? (
+                      <>
+                        <EyeOff className="apk-accent-amber h-3 w-3" />
+                        Hide
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="apk-accent-emerald h-3 w-3" />
+                        Publish
+                      </>
+                    )}
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busySlug === app.slug}
-                  onClick={() =>
-                    void quickToggle(app, { published: !app.published })
-                  }
-                  className="apk-inset apk-text-secondary inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold hover:border-emerald-500"
-                >
-                  {app.published ? (
-                    <>
-                      <EyeOff className="h-3 w-3 text-amber-400" />
-                      Hide
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-3 w-3 text-emerald-400" />
-                      Publish
-                    </>
-                  )}
-                </button>
-                <Link
-                  href={`/app/${encodeURIComponent(app.slug)}`}
-                  className="apk-inset apk-text-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold hover:border-emerald-500"
-                >
-                  View
-                  <ExternalLink className="h-3 w-3" />
-                </Link>
-                <Link
-                  href={`/app/${encodeURIComponent(app.slug)}/edit`}
-                  className="apk-inset apk-text-primary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold hover:border-emerald-500"
-                >
-                  <Edit3 className="h-3.5 w-3.5 text-emerald-400" />
-                  Edit
-                </Link>
-                <button
-                  type="button"
-                  disabled={busySlug === app.slug}
-                  onClick={() => void handleDeleteApp(app)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 disabled:opacity-45"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </button>
+                  <Link
+                    href={`/app/${encodeURIComponent(app.slug)}`}
+                    className="apk-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold"
+                  >
+                    View
+                    <ExternalLink className="h-3 w-3" />
+                  </Link>
+                  <Link
+                    href={`/app/${encodeURIComponent(app.slug)}/edit`}
+                    className="apk-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+                  >
+                    <Edit3 className="apk-accent-emerald h-3.5 w-3.5" />
+                    Edit
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={busySlug === app.slug}
+                    onClick={() => void handleDeleteApp(app)}
+                    className="apk-btn-danger inline-flex cursor-pointer items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold disabled:opacity-45"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

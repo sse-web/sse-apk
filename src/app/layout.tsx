@@ -15,8 +15,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#070b14" },
-    { media: "(prefers-color-scheme: light)", color: "#f5f7fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#080c15" },
+    { media: "(prefers-color-scheme: light)", color: "#edf1f7" },
   ],
 };
 
@@ -39,19 +39,19 @@ export default function RootLayout({
             <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-6 sm:px-6 lg:px-8">
               {children}
             </main>
-            <footer className="apk-divider mt-auto border-t py-6">
+            <footer className="apk-divider apk-card-solid mt-auto border-x-0 border-b-0 border-t py-6 shadow-none">
               <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 text-xs sm:flex-row sm:px-6 lg:px-8">
                 <div className="apk-text-muted font-medium">
                   © {new Date().getFullYear()} SSE World · SSE APK Official Distribution Portal
                 </div>
                 <div className="flex flex-wrap items-center gap-4 font-semibold">
-                  <Link href="/" className="apk-text-secondary hover:text-emerald-400">
+                  <Link href="/" className="apk-text-secondary transition hover:opacity-80">
                     All Downloads
                   </Link>
-                  <Link href="/downloads" className="apk-text-secondary hover:text-emerald-400">
+                  <Link href="/downloads" className="apk-text-secondary transition hover:opacity-80">
                     My Downloads
                   </Link>
-                  <Link href="/studio" className="apk-text-secondary hover:text-emerald-400">
+                  <Link href="/studio" className="apk-text-secondary transition hover:opacity-80">
                     Studio
                   </Link>
                 </div>

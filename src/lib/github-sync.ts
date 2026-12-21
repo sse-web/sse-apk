@@ -1,6 +1,7 @@
 import {
   DEFAULT_SYNC_FORMATS,
   inferPlatformAndFormatFromFilename,
+  isFilenameDeprecated,
   isInstallableReleaseAsset,
 } from "./platforms";
 import type { FileFormat, GitHubSyncConfig, ReleaseBuildDTO } from "./types";
@@ -75,6 +76,14 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function isGitHubReleaseMarkedDeprecated(rel: RawGitHubRelease): boolean {
+  const title = String(rel.name || "").trim();
+  const body = String(rel.body || "").trim();
+  if (/^\[?deprecated\]?\b/i.test(title)) return true;
+  if (/^\[?deprecated\]?\s*[:\-]/i.test(body)) return true;
+  return false;
+}
+
 export async function fetchRawGitHubReleases(
   repoInput: string,
   opts?: { forceRefresh?: boolean; perPage?: number }
@@ -111,7 +120,7 @@ export async function fetchRawGitHubReleases(
   }
 
   const [owner, repo] = repoSlug.split("/");
-  const perPage = Math.max(1, Math.min(opts?.perPage ?? 12, 20));
+  const perPage = Math.max(1, Math.min(opts?.perPage ?? 20, 30));
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "User-Agent": "SSE-APK/2.0",
@@ -231,6 +240,10 @@ export async function syncAppReleasesFromGitHub(params: {
   includeRawUrls: boolean;
   releaseDownloadCounts?: Record<string, number>;
   forceRefresh?: boolean;
+  includePrereleasesOverride?: boolean;
+  deprecatedVersions?: string[];
+  deprecatedReleaseIds?: string[];
+  deprecationReasons?: Record<string, string>;
 }): Promise<{
   releases: ReleaseBuildDTO[];
   releaseNotes: Record<string, string>;
@@ -238,17 +251,39 @@ export async function syncAppReleasesFromGitHub(params: {
   syncedAt: string;
   error: string | null;
 }> {
-  const { config, includeRawUrls, releaseDownloadCounts = {}, forceRefresh } = params;
-  const maxReleases = Math.max(1, Math.min(config.maxReleases || 5, 12));
+  const {
+    config,
+    includeRawUrls,
+    releaseDownloadCounts = {},
+    forceRefresh,
+    includePrereleasesOverride,
+    deprecatedVersions = [],
+    deprecatedReleaseIds = [],
+    deprecationReasons = {},
+  } = params;
+
+  const maxReleases = Math.max(1, Math.min(config.maxReleases || 10, 30));
+  const includePrereleases =
+    includePrereleasesOverride !== undefined
+      ? includePrereleasesOverride
+      : Boolean(config.includePrereleases);
+
   const allowedFormats = new Set<FileFormat>(
     config.includeFormats && config.includeFormats.length > 0
       ? config.includeFormats
       : DEFAULT_SYNC_FORMATS
   );
 
+  const deprecatedVerSet = new Set(
+    deprecatedVersions.map((v) => v.trim().replace(/^v/i, "").toLowerCase())
+  );
+  const deprecatedIdSet = new Set(
+    deprecatedReleaseIds.map((id) => id.trim())
+  );
+
   const fetched = await fetchRawGitHubReleases(config.repo, {
     forceRefresh,
-    perPage: Math.max(maxReleases + 4, 10),
+    perPage: Math.max(maxReleases + 5, 15),
   });
 
   if (!fetched.ok) {
@@ -262,22 +297,26 @@ export async function syncAppReleasesFromGitHub(params: {
   }
 
   const eligibleReleases = fetched.releases
-    .filter((r) => config.includePrereleases || !r.prerelease)
+    .filter((r) => includePrereleases || !r.prerelease)
     .slice(0, maxReleases);
 
   const builds: ReleaseBuildDTO[] = [];
   const releaseNotes: Record<string, string> = {};
   const skippedAssets: string[] = [];
 
-  // Track which platform+edition has already seen its latest stable build
-  const seenLatestKeys = new Set<string>();
+  // Strictly ONE latest release version: the newest non-prerelease, non-deprecated release that has at least 1 matching asset.
+  let latestStableVersion: string | null = null;
 
   for (const rel of eligibleReleases) {
     const version = String(rel.tag_name || "1.0.0").replace(/^v/i, "").trim();
+    const versionLow = version.toLowerCase();
     const notes = String(rel.body || "").trim().slice(0, 12_000);
     const createdAt =
       rel.published_at || rel.created_at || new Date().toISOString();
-    let matchedAnyInRelease = false;
+    const releaseDeprecated =
+      deprecatedVerSet.has(versionLow) || isGitHubReleaseMarkedDeprecated(rel);
+
+    const matchedForThisRelease: ReleaseBuildDTO[] = [];
 
     for (const asset of rel.assets || []) {
       const name = String(asset.name || "").trim();
@@ -315,11 +354,19 @@ export async function syncAppReleasesFromGitHub(params: {
       }
 
       const id = `gh-${asset.id || `${version}-${name.replace(/[^a-z0-9]/gi, "").slice(0, 12)}`}`;
-      const latestKey = `${inferred.platform}:${inferred.edition}:${inferred.fileFormat}`;
-      const isLatest = !rel.prerelease && !seenLatestKeys.has(latestKey);
-      if (isLatest) seenLatestKeys.add(latestKey);
+      const isDeprecated =
+        releaseDeprecated ||
+        deprecatedIdSet.has(id) ||
+        isFilenameDeprecated(name);
 
-      builds.push({
+      const deprecationReason = isDeprecated
+        ? deprecationReasons[id] ||
+          deprecationReasons[version] ||
+          deprecationReasons[versionLow] ||
+          null
+        : null;
+
+      matchedForThisRelease.push({
         id,
         version,
         platform: inferred.platform,
@@ -330,21 +377,38 @@ export async function syncAppReleasesFromGitHub(params: {
         fileSize: formatBytes(Number(asset.size || 0)),
         sha256,
         minOsVersion: null,
-        // Keep per-file changelog empty — full changelog lives once in releaseNotes[version]!
         changelog: "",
-        isLatest,
+        isLatest: false, // assigned strictly below for the single latest stable release
         isPrerelease: Boolean(rel.prerelease),
+        isDeprecated,
+        deprecationReason,
         downloadCount: Number(releaseDownloadCounts[id] || 0),
         source: "github",
         hasDownloadUrl: true,
         ...(includeRawUrls ? { downloadUrl: url } : {}),
         createdAt,
       });
-      matchedAnyInRelease = true;
     }
 
-    if (matchedAnyInRelease && notes && !releaseNotes[version]) {
-      releaseNotes[version] = notes;
+    if (matchedForThisRelease.length > 0) {
+      const hasDownloadableBuild = matchedForThisRelease.some(
+        (b) => !b.isDeprecated
+      );
+      if (!latestStableVersion && !rel.prerelease && !releaseDeprecated && hasDownloadableBuild) {
+        latestStableVersion = version;
+      }
+
+      for (const b of matchedForThisRelease) {
+        b.isLatest =
+          !b.isDeprecated &&
+          !b.isPrerelease &&
+          latestStableVersion === version;
+        builds.push(b);
+      }
+
+      if (notes && !releaseNotes[version]) {
+        releaseNotes[version] = notes;
+      }
     }
   }
 

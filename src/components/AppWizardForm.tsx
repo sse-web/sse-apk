@@ -7,11 +7,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Ban,
   Check,
   CheckCircle2,
   Eye,
   FileText,
   Filter,
+  FlaskConical,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -58,6 +60,8 @@ interface EditableRelease {
   minOsVersion: string;
   isLatest: boolean;
   isPrerelease: boolean;
+  isDeprecated: boolean;
+  deprecationReason: string;
   downloadCount: number;
   source: "manual" | "github";
   downloadUrl: string;
@@ -80,13 +84,13 @@ interface LivePreviewResult {
 
 const ACCENT_SWATCHES = [
   "#10b981",
-  "#38bdf8",
+  "#0284c7",
   "#6366f1",
   "#8b5cf6",
-  "#f59e0b",
-  "#f43f5e",
+  "#d97706",
+  "#e11d48",
   "#ec4899",
-  "#22c55e",
+  "#16a34a",
 ];
 
 const QUICK_CATEGORIES = [
@@ -127,6 +131,15 @@ function parseKeywords(raw: string): string[] {
     .filter(Boolean);
 }
 
+function parseVersionTags(raw: string): string[] {
+  const set = new Set<string>();
+  for (const part of raw.split(",")) {
+    const clean = part.trim().replace(/^v/i, "");
+    if (clean) set.add(clean);
+  }
+  return Array.from(set);
+}
+
 function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
   const fmt: FileFormat =
     platform === "windows"
@@ -151,8 +164,10 @@ function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
     fileSize: "—",
     sha256: "",
     minOsVersion: "",
-    isLatest: true,
+    isLatest: false,
     isPrerelease: false,
+    isDeprecated: false,
+    deprecationReason: "",
     downloadCount: 0,
     source: "manual",
     downloadUrl: "",
@@ -197,7 +212,7 @@ export function AppWizardForm({
   const [featured, setFeatured] = useState(false);
   const [sortOrder, setSortOrder] = useState(100);
 
-  // Step 3A: Live GitHub Releases Auto-Fetch (Zero DB Bloat!)
+  // Step 3A: Live GitHub Releases Auto-Fetch
   const [syncEnabled, setSyncEnabled] = useState(true);
   const [syncRepo, setSyncRepo] = useState("");
   const [syncIncludeRaw, setSyncIncludeRaw] = useState("");
@@ -205,12 +220,19 @@ export function AppWizardForm({
   const [syncFormats, setSyncFormats] = useState<FileFormat[]>([
     ...DEFAULT_SYNC_FORMATS,
   ]);
-  const [syncPrereleases, setSyncPrereleases] = useState(false);
-  const [syncMaxReleases, setSyncMaxReleases] = useState(5);
+  const [syncPrereleases, setSyncPrereleases] = useState(true);
+  const [syncMaxReleases, setSyncMaxReleases] = useState(10);
   const [testingSync, setTestingSync] = useState(false);
   const [syncPreview, setSyncPreview] = useState<LivePreviewResult | null>(null);
 
-  // Step 3B: Manual Release Files + Deduplicated Version Notes
+  // Step 3B: Deprecated Versions / Build Blocking Controls
+  const [deprecatedVersionsRaw, setDeprecatedVersionsRaw] = useState("");
+  const [deprecatedReleaseIds, setDeprecatedReleaseIds] = useState<string[]>([]);
+  const [deprecationReasons, setDeprecationReasons] = useState<
+    Record<string, string>
+  >({});
+
+  // Step 3C: Manual Release Files + Deduplicated Version Notes
   const [manualReleases, setManualReleases] = useState<EditableRelease[]>([]);
   const [releaseNotes, setReleaseNotes] = useState<Record<string, string>>({});
   const [noteVersionDraft, setNoteVersionDraft] = useState("1.0.0");
@@ -255,6 +277,9 @@ export function AppWizardForm({
         setFeatured(found.featured);
         setSortOrder(found.sortOrder ?? 100);
         setReleaseNotes(found.releaseNotes || {});
+        setDeprecatedVersionsRaw((found.deprecatedVersions || []).join(", "));
+        setDeprecatedReleaseIds(found.deprecatedReleaseIds || []);
+        setDeprecationReasons(found.deprecationReasons || {});
 
         if (found.githubSync?.enabled) {
           setSyncEnabled(true);
@@ -266,8 +291,8 @@ export function AppWizardForm({
               ? found.githubSync.includeFormats
               : [...DEFAULT_SYNC_FORMATS]
           );
-          setSyncPrereleases(Boolean(found.githubSync.includePrereleases));
-          setSyncMaxReleases(found.githubSync.maxReleases || 5);
+          setSyncPrereleases(found.githubSync.includePrereleases !== false);
+          setSyncMaxReleases(found.githubSync.maxReleases || 10);
         } else {
           setSyncEnabled(false);
           setSyncRepo(found.githubUrl || "");
@@ -288,6 +313,8 @@ export function AppWizardForm({
             minOsVersion: r.minOsVersion || "",
             isLatest: r.isLatest,
             isPrerelease: r.isPrerelease,
+            isDeprecated: Boolean(r.isDeprecated),
+            deprecationReason: r.deprecationReason || "",
             downloadCount: r.downloadCount,
             source: "manual" as const,
             downloadUrl: r.downloadUrl || "",
@@ -343,6 +370,11 @@ export function AppWizardForm({
   const normalizedSyncRepo = useMemo(
     () => normalizeRepoText(syncRepo),
     [syncRepo]
+  );
+
+  const parsedDeprecatedVersions = useMemo(
+    () => parseVersionTags(deprecatedVersionsRaw),
+    [deprecatedVersionsRaw]
   );
 
   const step3Issues = useMemo(() => {
@@ -536,11 +568,17 @@ export function AppWizardForm({
           screenshots,
           githubSync: githubSyncPayload,
           releaseNotes,
+          deprecatedVersions: parsedDeprecatedVersions,
+          deprecatedReleaseIds,
+          deprecationReasons,
           availablePlatforms,
           releases: manualReleases.map((r) => ({
             ...r,
             sha256: r.sha256.trim() || null,
             minOsVersion: r.minOsVersion.trim() || null,
+            deprecationReason: r.isDeprecated
+              ? r.deprecationReason.trim() || null
+              : null,
             changelog: "",
             source: "manual",
           })),
@@ -580,7 +618,7 @@ export function AppWizardForm({
   if (!user?.isAdmin) {
     return (
       <div className="apk-card mx-auto mt-12 max-w-md space-y-4 rounded-3xl p-8 text-center">
-        <Lock className="mx-auto h-9 w-9 text-rose-400" />
+        <Lock className="apk-accent-rose mx-auto h-9 w-9" />
         <h1 className="apk-text-primary text-lg font-black">
           Admin Access Required
         </h1>
@@ -589,7 +627,7 @@ export function AppWizardForm({
         </p>
         <Link
           href="/"
-          className="inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white"
+          className="apk-btn-primary inline-block rounded-xl px-5 py-2.5 text-xs font-extrabold"
         >
           Back to SSE APK
         </Link>
@@ -600,11 +638,11 @@ export function AppWizardForm({
   if (notFound) {
     return (
       <div className="apk-card mx-auto mt-12 max-w-md space-y-4 rounded-3xl p-8 text-center">
-        <AlertTriangle className="mx-auto h-9 w-9 text-amber-400" />
+        <AlertTriangle className="apk-accent-amber mx-auto h-9 w-9" />
         <h1 className="apk-text-primary text-lg font-black">App Not Found</h1>
         <Link
           href="/studio"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white"
+          className="apk-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Studio
@@ -636,8 +674,8 @@ export function AppWizardForm({
     },
     {
       num: 3,
-      title: "Auto-Fetch / Files",
-      subtitle: "GitHub Live Sync",
+      title: "Releases & Rules",
+      subtitle: "Sync, Pre-rel, Deprecate",
       done: step3Valid && step > 3,
       locked: !step2Valid,
     },
@@ -650,13 +688,15 @@ export function AppWizardForm({
     },
   ];
 
+  const manualDeprecatedCount = manualReleases.filter((r) => r.isDeprecated).length;
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link
             href="/studio"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 hover:underline"
+            className="apk-accent-emerald inline-flex items-center gap-1.5 text-xs font-bold hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Publisher Studio
@@ -665,7 +705,7 @@ export function AppWizardForm({
             {isEdit ? `Edit App · ${name || editSlug}` : "Add New App"}
           </h1>
         </div>
-        <div className="apk-inset apk-text-muted rounded-xl px-3 py-1.5 font-mono text-[11px] font-bold">
+        <div className="apk-inset apk-text-secondary rounded-xl px-3 py-1.5 font-mono text-[11px] font-bold">
           Step {step} of 4
         </div>
       </div>
@@ -683,9 +723,9 @@ export function AppWizardForm({
                 onClick={() => tryGoToStep(s.num)}
                 className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition ${
                   active
-                    ? "border-emerald-500 bg-emerald-500/15"
+                    ? "apk-pill-active"
                     : s.done
-                      ? "cursor-pointer border-emerald-500/35 bg-emerald-500/8 hover:border-emerald-500/60"
+                      ? "apk-badge-latest cursor-pointer"
                       : s.locked
                         ? "apk-inset cursor-not-allowed opacity-50"
                         : "apk-inset cursor-pointer hover:border-emerald-500/45"
@@ -694,10 +734,10 @@ export function AppWizardForm({
                 <span
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${
                     s.done
-                      ? "bg-emerald-500 text-slate-950"
+                      ? "bg-emerald-600 text-white"
                       : active
                         ? "bg-emerald-600 text-white"
-                        : "bg-slate-700/70 text-slate-300"
+                        : "apk-badge-previous"
                   }`}
                 >
                   {s.done ? (
@@ -723,9 +763,9 @@ export function AppWizardForm({
       </div>
 
       {(stepNotice || saveError) && (
-        <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs font-semibold text-rose-400">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{saveError || stepNotice}</span>
+        <div className="apk-deprecated-card flex items-start gap-2 rounded-2xl p-4 text-xs font-semibold">
+          <AlertTriangle className="apk-accent-rose mt-0.5 h-4 w-4 shrink-0" />
+          <span className="apk-accent-rose">{saveError || stepNotice}</span>
         </div>
       )}
 
@@ -733,7 +773,7 @@ export function AppWizardForm({
       {step === 1 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
               Step 1 of 4
             </div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
@@ -795,10 +835,8 @@ export function AppWizardForm({
                 key={c}
                 type="button"
                 onClick={() => setCategory(c)}
-                className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
-                  category === c
-                    ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-                    : "apk-inset apk-text-muted hover:text-emerald-400"
+                className={`cursor-pointer rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                  category === c ? "apk-pill-active" : "apk-pill"
                 }`}
               >
                 {c}
@@ -890,7 +928,7 @@ export function AppWizardForm({
                       aria-label={`Color ${hex}`}
                       className={`h-5 w-5 cursor-pointer rounded-full border-2 transition ${
                         accent.toLowerCase() === hex
-                          ? "scale-110 border-white"
+                          ? "scale-110 ring-2 ring-emerald-500 border-white"
                           : "border-transparent"
                       }`}
                       style={{ backgroundColor: hex }}
@@ -951,7 +989,7 @@ export function AppWizardForm({
 
           <div className="space-y-2">
             <label className="apk-text-secondary flex items-center gap-1.5 text-xs font-bold">
-              <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+              <ImageIcon className="apk-accent-emerald h-3.5 w-3.5" />
               App Screenshots (optional, up to 6 URLs)
             </label>
             <div className="flex gap-2">
@@ -970,9 +1008,9 @@ export function AppWizardForm({
               <button
                 type="button"
                 onClick={addScreenshot}
-                className="apk-inset apk-text-primary inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold hover:border-emerald-500"
+                className="apk-btn-secondary inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold"
               >
-                <Plus className="h-3.5 w-3.5 text-emerald-400" />
+                <Plus className="apk-accent-emerald h-3.5 w-3.5" />
                 Add
               </button>
             </div>
@@ -983,13 +1021,13 @@ export function AppWizardForm({
                     key={url}
                     className="apk-inset inline-flex items-center gap-2 rounded-xl px-3 py-1.5 font-mono text-[11px]"
                   >
-                    <span>Screenshot #{idx + 1}</span>
+                    <span className="apk-text-primary">Screenshot #{idx + 1}</span>
                     <button
                       type="button"
                       onClick={() =>
                         setScreenshots((prev) => prev.filter((u) => u !== url))
                       }
-                      className="text-rose-400 hover:text-rose-300"
+                      className="apk-accent-rose cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -1005,7 +1043,7 @@ export function AppWizardForm({
       {step === 2 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
               Step 2 of 4
             </div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
@@ -1027,7 +1065,7 @@ export function AppWizardForm({
                   onClick={() => togglePlatform(p.id)}
                   className={`flex cursor-pointer items-start justify-between gap-3 rounded-2xl border p-4 text-left transition ${
                     active
-                      ? "border-emerald-500 bg-emerald-500/15 shadow-sm"
+                      ? "apk-latest-card shadow-sm"
                       : "apk-inset hover:border-emerald-500/45"
                   }`}
                 >
@@ -1053,8 +1091,8 @@ export function AppWizardForm({
                   <span
                     className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                       active
-                        ? "border-emerald-500 bg-emerald-500 text-slate-950"
-                        : "border-slate-600"
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-400/60"
                     }`}
                   >
                     {active && <Check className="h-3 w-3" />}
@@ -1070,7 +1108,7 @@ export function AppWizardForm({
                 type="checkbox"
                 checked={published}
                 onChange={(e) => setPublished(e.target.checked)}
-                className="h-4 w-4 accent-emerald-500"
+                className="h-4 w-4 accent-emerald-600"
               />
               Published on Storefront
             </label>
@@ -1102,37 +1140,39 @@ export function AppWizardForm({
         </section>
       )}
 
-      {/* ==================== STEP 3: LIVE AUTO-FETCH & MANUAL FILES ==================== */}
+      {/* ==================== STEP 3: LIVE AUTO-FETCH, DEPRECATION & MANUAL FILES ==================== */}
       {step === 3 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
               Step 3 of 4
             </div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
-              Live GitHub Releases Auto-Fetch &amp; Asset Filters
+              Releases, Pre-releases &amp; Deprecated APK Controls
             </h2>
             <p className="apk-text-muted mt-0.5 text-xs">
-              Connect your GitHub repository so APKs, EXEs, DMGs, and IPAs are{" "}
-              <strong>auto-fetched live</strong> with zero MongoDB bloat and no
-              duplicated changelogs.
+              Connect GitHub Releases for zero-bloat live sync, include
+              pre-releases so users can browse previous/beta builds, and mark
+              deprecated versions to block downloads automatically. Only the
+              newest stable non-deprecated version is marked{" "}
+              <strong>Latest</strong>.
             </p>
           </div>
 
           {/* Live GitHub Auto-Fetch Card */}
-          <div className="apk-inset space-y-4 rounded-2xl border-cyan-500/35 p-4 sm:p-5">
+          <div className="apk-inset space-y-4 rounded-2xl p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="apk-text-primary flex cursor-pointer items-center gap-2.5 text-sm font-black">
                 <input
                   type="checkbox"
                   checked={syncEnabled}
                   onChange={(e) => setSyncEnabled(e.target.checked)}
-                  className="h-4.5 w-4.5 accent-emerald-500"
+                  className="h-4.5 w-4.5 accent-emerald-600"
                 />
-                <RefreshCw className="h-4 w-4 text-cyan-400" />
+                <RefreshCw className="apk-accent-cyan h-4 w-4" />
                 Enable Live Auto-Fetch from GitHub Releases (Recommended)
               </label>
-              <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-cyan-400">
+              <span className="apk-badge-live rounded-full px-2.5 py-0.5 text-[10px] font-extrabold">
                 Zero DB Bloat · ETag Cached
               </span>
             </div>
@@ -1140,17 +1180,17 @@ export function AppWizardForm({
             {syncEnabled && (
               <div className="space-y-4 pt-1">
                 {/* Multi-App / FocusFlow + FocusFlow Lite Tip */}
-                <div className="apk-card rounded-xl border-emerald-500/25 p-3 text-[11px] leading-relaxed">
-                  <div className="flex items-center gap-1.5 font-extrabold text-emerald-400">
+                <div className="apk-card rounded-xl p-3 text-[11px] leading-relaxed">
+                  <div className="apk-accent-emerald flex items-center gap-1.5 font-extrabold">
                     <Sparkles className="h-3.5 w-3.5" />
                     Have 2 APKs in 1 Release (e.g. FocusFlow &amp; FocusFlow Lite + .apk &amp; .aab)?
                   </div>
                   <p className="apk-text-muted mt-1">
                     • To list them as <strong>separate apps</strong>: create{" "}
                     <em>FocusFlow</em> with{" "}
-                    <code className="text-amber-400">Exclude: lite</code> and{" "}
-                    <em>FocusFlow Lite</em> with{" "}
-                    <code className="text-emerald-400">Include: lite</code>.
+                    <code className="apk-accent-amber font-bold">Exclude: lite</code>{" "}
+                    and <em>FocusFlow Lite</em> with{" "}
+                    <code className="apk-accent-emerald font-bold">Include: lite</code>.
                     <br />• To keep <strong>both in 1 app</strong>: leave
                     Include/Exclude blank — SSE APK auto-tags them as{" "}
                     <strong>Standard</strong> &amp; <strong>Lite</strong>{" "}
@@ -1176,16 +1216,16 @@ export function AppWizardForm({
                   </div>
                   <div className="sm:col-span-3">
                     <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                      Max Releases to Fetch
+                      Max Releases (1–30)
                     </label>
                     <input
                       type="number"
                       min={1}
-                      max={12}
+                      max={30}
                       value={syncMaxReleases}
                       onChange={(e) =>
                         setSyncMaxReleases(
-                          Math.max(1, Math.min(12, Number(e.target.value) || 5))
+                          Math.max(1, Math.min(30, Number(e.target.value) || 10))
                         )
                       }
                       className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
@@ -1208,7 +1248,7 @@ export function AppWizardForm({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="apk-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
-                      <Filter className="h-3 w-3 text-emerald-400" />
+                      <Filter className="apk-accent-emerald h-3 w-3" />
                       Include Only Filenames Containing (optional)
                     </label>
                     <input
@@ -1220,7 +1260,7 @@ export function AppWizardForm({
                   </div>
                   <div>
                     <label className="apk-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
-                      <Filter className="h-3 w-3 text-amber-400" />
+                      <Filter className="apk-accent-amber h-3 w-3" />
                       Exclude Filenames Containing (optional)
                     </label>
                     <input
@@ -1242,14 +1282,14 @@ export function AppWizardForm({
                       <button
                         type="button"
                         onClick={() => setSyncFormats(["apk"])}
-                        className="apk-card apk-text-secondary cursor-pointer rounded-lg px-2 py-0.5 hover:text-emerald-400"
+                        className="apk-pill cursor-pointer rounded-lg px-2 py-0.5"
                       >
                         Only .apk
                       </button>
                       <button
                         type="button"
                         onClick={() => setSyncFormats([...DEFAULT_SYNC_FORMATS])}
-                        className="apk-card apk-text-secondary cursor-pointer rounded-lg px-2 py-0.5 hover:text-emerald-400"
+                        className="apk-pill cursor-pointer rounded-lg px-2 py-0.5"
                       >
                         Direct Installable (No .aab)
                       </button>
@@ -1264,12 +1304,12 @@ export function AppWizardForm({
                             key={fmt.value}
                             type="button"
                             onClick={() => toggleSyncFormat(fmt.value)}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 font-mono text-[11px] font-bold transition ${
                               active
                                 ? fmt.value === "aab"
-                                  ? "border-amber-500 bg-amber-500/15 text-amber-400"
-                                  : "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-                                : "apk-card apk-text-muted opacity-65 hover:opacity-100"
+                                  ? "apk-badge-prerelease"
+                                  : "apk-pill-active"
+                                : "apk-pill opacity-75 hover:opacity-100"
                             }`}
                           >
                             <span>{formatExtLabel(fmt.value)}</span>
@@ -1292,7 +1332,7 @@ export function AppWizardForm({
                     type="button"
                     disabled={testingSync || !normalizedSyncRepo}
                     onClick={() => void testLiveGitHubSync()}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-cyan-500 disabled:opacity-45"
+                    className="apk-btn-primary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold disabled:opacity-45"
                   >
                     {testingSync ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1305,9 +1345,9 @@ export function AppWizardForm({
 
                 {/* Live Sync Test Results */}
                 {syncPreview && (
-                  <div className="apk-card space-y-3 rounded-2xl border-emerald-500/35 p-4 text-xs">
+                  <div className="apk-card space-y-3 rounded-2xl p-4 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-extrabold text-emerald-400">
+                      <span className="apk-accent-emerald font-extrabold">
                         Matched {syncPreview.builds.length} file(s) across{" "}
                         {Object.keys(syncPreview.releaseNotes).length || 1}{" "}
                         release(s)
@@ -1317,7 +1357,7 @@ export function AppWizardForm({
                           {syncPreview.detectedEditions.map((ed) => (
                             <span
                               key={ed}
-                              className="rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-400"
+                              className="apk-badge-edition rounded-md px-2 py-0.5 text-[10px] font-bold"
                             >
                               Edition: {ed}
                             </span>
@@ -1327,28 +1367,47 @@ export function AppWizardForm({
                     </div>
 
                     {syncPreview.builds.length > 0 ? (
-                      <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                      <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                         {syncPreview.builds.map((b) => (
                           <div
                             key={b.id}
-                            className="apk-inset flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 font-mono text-[11px]"
+                            className="apk-inset flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-1.5 font-mono text-[11px]"
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               <PlatformIcon
                                 platform={b.platform}
-                                className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                                className="apk-accent-emerald h-3.5 w-3.5 shrink-0"
                               />
-                              <span className="apk-text-primary truncate font-bold">
+                              <span
+                                className={`apk-text-primary truncate font-bold ${
+                                  b.isDeprecated ? "line-through opacity-65" : ""
+                                }`}
+                              >
                                 {b.fileName}
                               </span>
                             </span>
-                            <span className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                            <span className="flex shrink-0 flex-wrap items-center gap-1.5 text-[10px]">
+                              {b.isLatest && (
+                                <span className="apk-badge-latest rounded px-1.5 py-0.5 font-extrabold">
+                                  Latest
+                                </span>
+                              )}
+                              {b.isPrerelease && (
+                                <span className="apk-badge-prerelease rounded px-1.5 py-0.5 font-bold">
+                                  Pre-release
+                                </span>
+                              )}
+                              {b.isDeprecated && (
+                                <span className="apk-badge-deprecated rounded px-1.5 py-0.5 font-bold">
+                                  Deprecated
+                                </span>
+                              )}
                               {b.edition !== "Standard" && (
-                                <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-bold text-cyan-400">
+                                <span className="apk-badge-edition rounded px-1.5 py-0.5 font-bold">
                                   {b.edition}
                                 </span>
                               )}
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-400">
+                              <span className="apk-badge-previous rounded px-1.5 py-0.5 font-bold">
                                 {formatExtLabel(b.fileFormat)}
                               </span>
                               <span className="apk-text-muted">
@@ -1359,7 +1418,7 @@ export function AppWizardForm({
                         ))}
                       </div>
                     ) : (
-                      <div className="text-amber-400">
+                      <div className="apk-accent-amber font-semibold">
                         No files matched your current Include/Exclude or Format
                         filters. Adjust the filters above and test again.
                       </div>
@@ -1374,6 +1433,49 @@ export function AppWizardForm({
                     )}
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+
+          {/* Deprecated Versions (Download Blocked) Card */}
+          <div className="apk-deprecated-card space-y-3 rounded-2xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="apk-text-primary flex items-center gap-2 text-sm font-black">
+                <Ban className="apk-accent-rose h-4 w-4" />
+                Deprecated Versions (Download Blocked)
+              </div>
+              <span className="apk-badge-deprecated rounded-full px-2.5 py-0.5 text-[10px] font-extrabold">
+                Blocked in UI &amp; API (HTTP 403)
+              </span>
+            </div>
+            <p className="apk-text-secondary text-xs leading-relaxed">
+              List version numbers to mark as <strong>Deprecated</strong>{" "}
+              (works for both GitHub Live Sync and Manual releases). Users can
+              still inspect release notes in the accordion, but downloads are
+              strictly disabled. You can also 1-click Deprecate / Restore any
+              version or individual APK directly on the app page.
+            </p>
+            <div>
+              <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                Deprecated Version Tags (comma-separated, optional)
+              </label>
+              <input
+                value={deprecatedVersionsRaw}
+                onChange={(e) => setDeprecatedVersionsRaw(e.target.value)}
+                placeholder="e.g. 1.0.0, 0.9.5-beta"
+                className="apk-input w-full rounded-xl px-3.5 py-2 font-mono text-xs"
+              />
+            </div>
+            {parsedDeprecatedVersions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {parsedDeprecatedVersions.map((ver) => (
+                  <span
+                    key={ver}
+                    className="apk-badge-deprecated inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold"
+                  >
+                    <Ban className="h-2.5 w-2.5" />v{ver}
+                  </span>
+                ))}
               </div>
             )}
           </div>
@@ -1401,9 +1503,9 @@ export function AppWizardForm({
                         createEmptyRelease(plat),
                       ])
                     }
-                    className="apk-inset apk-text-primary inline-flex cursor-pointer items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold hover:border-emerald-500"
+                    className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold"
                   >
-                    <Plus className="h-3 w-3 text-emerald-400" />
+                    <Plus className="apk-accent-emerald h-3 w-3" />
                     Add {PLATFORM_MAP[plat].shortLabel}
                   </button>
                 ))}
@@ -1412,7 +1514,7 @@ export function AppWizardForm({
 
             {manualReleases.length === 0 && !syncEnabled && (
               <div className="apk-inset rounded-2xl border-dashed p-8 text-center">
-                <Package className="mx-auto h-8 w-8 text-emerald-400" />
+                <Package className="apk-accent-emerald mx-auto h-8 w-8" />
                 <div className="apk-text-primary mt-2 text-xs font-extrabold">
                   No manual files added yet
                 </div>
@@ -1428,17 +1530,29 @@ export function AppWizardForm({
                 {manualReleases.map((rel, idx) => (
                   <div
                     key={rel.id}
-                    className="apk-inset space-y-3 rounded-2xl p-4"
+                    className={`space-y-3 rounded-2xl p-4 ${
+                      rel.isDeprecated ? "apk-deprecated-card" : "apk-inset"
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="apk-text-primary inline-flex items-center gap-2 text-xs font-extrabold">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="apk-text-primary inline-flex flex-wrap items-center gap-2 text-xs font-extrabold">
                         <PlatformIcon
                           platform={rel.platform}
-                          className="h-4 w-4 text-emerald-400"
+                          className="apk-accent-emerald h-4 w-4"
                         />
                         Manual File #{idx + 1} ·{" "}
                         {PLATFORM_MAP[rel.platform].label} (
                         {formatExtLabel(rel.fileFormat)})
+                        {rel.isPrerelease && (
+                          <span className="apk-badge-prerelease rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase">
+                            Pre-release
+                          </span>
+                        )}
+                        {rel.isDeprecated && (
+                          <span className="apk-badge-deprecated rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase">
+                            Deprecated · Blocked
+                          </span>
+                        )}
                       </span>
                       <button
                         type="button"
@@ -1447,7 +1561,7 @@ export function AppWizardForm({
                             prev.filter((_, i) => i !== idx)
                           )
                         }
-                        className="cursor-pointer rounded-lg p-1 text-rose-400 hover:bg-rose-500/15"
+                        className="apk-btn-danger cursor-pointer rounded-lg p-1.5"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1559,6 +1673,52 @@ export function AppWizardForm({
                       placeholder="https://... direct file URL (proxied through /api/download)"
                       className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
                     />
+
+                    {/* Per-file Release Channel & Deprecation Controls */}
+                    <div className="apk-card flex flex-wrap items-center gap-4 rounded-xl px-3.5 py-2.5">
+                      <label className="apk-text-secondary inline-flex cursor-pointer items-center gap-2 text-xs font-bold">
+                        <input
+                          type="checkbox"
+                          checked={rel.isPrerelease}
+                          onChange={(e) =>
+                            updateManualRelease(idx, {
+                              isPrerelease: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 accent-amber-500"
+                        />
+                        <FlaskConical className="apk-accent-amber h-3.5 w-3.5" />
+                        Pre-release (beta / preview)
+                      </label>
+
+                      <label className="apk-text-secondary inline-flex cursor-pointer items-center gap-2 text-xs font-bold">
+                        <input
+                          type="checkbox"
+                          checked={rel.isDeprecated}
+                          onChange={(e) =>
+                            updateManualRelease(idx, {
+                              isDeprecated: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 accent-rose-600"
+                        />
+                        <Ban className="apk-accent-rose h-3.5 w-3.5" />
+                        Deprecated (block downloads)
+                      </label>
+                    </div>
+
+                    {rel.isDeprecated && (
+                      <input
+                        value={rel.deprecationReason}
+                        onChange={(e) =>
+                          updateManualRelease(idx, {
+                            deprecationReason: e.target.value,
+                          })
+                        }
+                        placeholder="Optional deprecation reason (e.g. Security issue fixed in v2.0.0)"
+                        className="apk-input w-full rounded-xl px-3 py-2 text-xs"
+                      />
+                    )}
                   </div>
                 ))}
 
@@ -1566,7 +1726,7 @@ export function AppWizardForm({
                 <div className="apk-inset space-y-2.5 rounded-2xl p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="apk-text-primary flex items-center gap-1.5 text-xs font-extrabold">
-                      <FileText className="h-3.5 w-3.5 text-emerald-400" />
+                      <FileText className="apk-accent-emerald h-3.5 w-3.5" />
                       Shared Version Release Notes (Markdown + Shiki)
                     </div>
                     <div className="flex items-center gap-2">
@@ -1579,7 +1739,7 @@ export function AppWizardForm({
                       <button
                         type="button"
                         onClick={() => setNotePreview((v) => !v)}
-                        className="apk-card apk-text-secondary inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold hover:text-emerald-400"
+                        className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold"
                       >
                         <Eye className="h-3 w-3" />
                         {notePreview ? "Edit" : "Preview"}
@@ -1618,9 +1778,9 @@ export function AppWizardForm({
 
       {/* ==================== STEP 4: REVIEW & PUBLISH ==================== */}
       {step === 4 && (
-        <section className="apk-card space-y-5 rounded-3xl border-emerald-500/35 p-5 sm:p-6">
+        <section className="apk-latest-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
               Step 4 of 4 — Ready to Launch
             </div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
@@ -1647,11 +1807,11 @@ export function AppWizardForm({
                       <span className="apk-text-primary text-sm font-black">
                         {name}
                       </span>
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                      <span className="apk-badge-latest rounded-full px-2 py-0.5 text-[10px] font-bold">
                         {category}
                       </span>
                       {syncEnabled && normalizedSyncRepo && (
-                        <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[9px] font-extrabold text-cyan-400">
+                        <span className="apk-badge-live rounded-full px-2 py-0.5 text-[9px] font-extrabold">
                           Live Auto-Fetch
                         </span>
                       )}
@@ -1675,14 +1835,14 @@ export function AppWizardForm({
 
             <div className="apk-inset space-y-3 rounded-2xl p-4 text-xs lg:col-span-7">
               <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                <Layers className="h-3.5 w-3.5 text-emerald-400" />
-                Release Source Summary
+                <Layers className="apk-accent-emerald h-3.5 w-3.5" />
+                Release Source &amp; Policy Summary
               </div>
 
               <div className="space-y-2">
                 <div className="flex justify-between gap-2">
                   <span className="apk-text-muted">Live GitHub Auto-Fetch</span>
-                  <span className="font-bold text-cyan-400">
+                  <span className="apk-accent-cyan font-bold">
                     {syncEnabled && normalizedSyncRepo
                       ? normalizedSyncRepo
                       : "Disabled"}
@@ -1690,6 +1850,13 @@ export function AppWizardForm({
                 </div>
                 {syncEnabled && normalizedSyncRepo && (
                   <>
+                    <div className="flex justify-between gap-2">
+                      <span className="apk-text-muted">Pre-releases</span>
+                      <span className="apk-text-primary font-bold">
+                        {syncPrereleases ? "Included" : "Stable only"} (up to{" "}
+                        {syncMaxReleases} releases)
+                      </span>
+                    </div>
                     <div className="flex justify-between gap-2">
                       <span className="apk-text-muted">Allowed Formats</span>
                       <span className="apk-text-primary font-mono text-[11px]">
@@ -1718,9 +1885,28 @@ export function AppWizardForm({
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
+                  <span className="apk-text-muted">Deprecated (Blocked)</span>
+                  <span
+                    className={`font-bold ${
+                      parsedDeprecatedVersions.length + manualDeprecatedCount > 0
+                        ? "apk-accent-rose"
+                        : "apk-text-secondary"
+                    }`}
+                  >
+                    {parsedDeprecatedVersions.length} version tag(s) ·{" "}
+                    {manualDeprecatedCount} manual file(s)
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="apk-text-muted">Latest Release Rule</span>
+                  <span className="apk-accent-emerald font-bold">
+                    Single newest stable only
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
                   <span className="apk-text-muted">Download Proxy</span>
-                  <code className="font-mono text-emerald-400">
-                    /api/download (Login Required)
+                  <code className="apk-accent-emerald font-mono">
+                    /api/download (Login + Deprecation Guard)
                   </code>
                 </div>
               </div>
@@ -1739,7 +1925,7 @@ export function AppWizardForm({
                 setStepNotice(null);
                 setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : 1));
               }}
-              className="apk-inset apk-text-primary inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold hover:border-emerald-500"
+              className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Previous Step
@@ -1747,7 +1933,7 @@ export function AppWizardForm({
           ) : (
             <Link
               href="/studio"
-              className="apk-inset apk-text-secondary inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold"
+              className="apk-btn-secondary inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold"
             >
               Cancel
             </Link>
@@ -1759,7 +1945,7 @@ export function AppWizardForm({
             <button
               type="button"
               onClick={handleNext}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 transition hover:bg-emerald-500"
+              className="apk-btn-primary inline-flex cursor-pointer items-center gap-2 rounded-2xl px-6 py-2.5 text-xs font-extrabold"
             >
               <span>Continue to Step {step + 1}</span>
               <ArrowRight className="h-4 w-4" />
@@ -1769,7 +1955,7 @@ export function AppWizardForm({
               type="button"
               disabled={saving}
               onClick={() => void handlePublish()}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 transition hover:bg-emerald-500 disabled:opacity-50"
+              className="apk-btn-primary inline-flex cursor-pointer items-center gap-2 rounded-2xl px-6 py-3 text-xs font-extrabold disabled:opacity-50"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1793,13 +1979,13 @@ export function AppWizardForm({
           {(step === 1 && step1Valid) ||
           (step === 2 && step2Valid) ||
           (step === 3 && step3Valid) ? (
-            <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400">
+            <span className="apk-accent-emerald inline-flex items-center gap-1.5 font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" />
               Step {step} complete — ready to continue to Step {step + 1}.
             </span>
           ) : (
             <span className="apk-text-muted inline-flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 text-amber-400" />
+              <Lock className="apk-accent-amber h-3.5 w-3.5" />
               {step === 1
                 ? step1Issues[0]
                 : step === 2

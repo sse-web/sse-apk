@@ -76,7 +76,7 @@ export function QrDownloadModal({
       >
         <div className="flex items-start justify-between gap-2 text-left">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+            <div className="apk-accent-emerald inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider">
               <QrCode className="h-3.5 w-3.5" />
               Scan on Phone
             </div>
@@ -99,7 +99,7 @@ export function QrDownloadModal({
           </button>
         </div>
 
-        <div className="mx-auto inline-flex items-center justify-center rounded-2xl bg-white p-3 shadow-lg">
+        <div className="mx-auto inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-3 shadow-lg">
           {svgMarkup ? (
             <div
               className="h-[220px] w-[220px] [&>svg]:h-full [&>svg]:w-full"
@@ -112,20 +112,20 @@ export function QrDownloadModal({
           )}
         </div>
 
-        <div className="apk-inset apk-text-muted flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px]">
-          <Smartphone className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+        <div className="apk-inset apk-text-secondary flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px]">
+          <Smartphone className="apk-accent-emerald h-3.5 w-3.5 shrink-0" />
           <span>Point your Android or iOS camera to open this download</span>
         </div>
 
         <button
           type="button"
           onClick={() => void copyUrl()}
-          className="apk-inset apk-text-primary inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold hover:border-emerald-500"
+          className="apk-btn-secondary inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold"
         >
           {copied ? (
             <>
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-emerald-400">Link Copied</span>
+              <Check className="apk-accent-emerald h-3.5 w-3.5" />
+              <span className="apk-accent-emerald">Link Copied</span>
             </>
           ) : (
             <>

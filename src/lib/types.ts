@@ -65,6 +65,8 @@ export interface ReleaseBuildDTO {
   changelog: string;
   isLatest: boolean;
   isPrerelease: boolean;
+  isDeprecated: boolean;
+  deprecationReason?: string | null;
   downloadCount: number;
   source?: "github" | "manual";
   hasDownloadUrl: boolean;
@@ -91,6 +93,9 @@ export interface ApkAppDTO {
   availablePlatforms: PlatformId[];
   editions: string[];
   releaseNotes: Record<string, string>;
+  deprecatedVersions: string[];
+  deprecatedReleaseIds: string[];
+  deprecationReasons: Record<string, string>;
   releases: ReleaseBuildDTO[];
   featured: boolean;
   published: boolean;

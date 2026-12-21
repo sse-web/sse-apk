@@ -43,7 +43,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Fenced code block (``` or ~~~)
     const fenceMatch = trimmed.match(/^(```|~~~)([^`~]*)$/);
     if (fenceMatch) {
       const marker = fenceMatch[1];
@@ -54,19 +53,17 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
         codeLines.push(lines[i]);
         i += 1;
       }
-      if (i < lines.length) i += 1; // consume closing fence
+      if (i < lines.length) i += 1;
       blocks.push({ type: "code", lang, code: codeLines.join("\n") });
       continue;
     }
 
-    // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       blocks.push({ type: "hr" });
       i += 1;
       continue;
     }
 
-    // Heading (# .. ####)
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       const level = Math.min(4, headingMatch[1].length) as 1 | 2 | 3 | 4;
@@ -75,7 +72,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Blockquote
     if (trimmed.startsWith(">")) {
       const qLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith(">")) {
@@ -86,7 +82,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Markdown table
     if (
       trimmed.includes("|") &&
       i + 1 < lines.length &&
@@ -107,7 +102,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Unordered or Checklist list
     if (/^[-*+]\s+/.test(trimmed)) {
       const items: Array<{ text: string; checked?: boolean }> = [];
       while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
@@ -127,7 +121,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Ordered list
     if (/^\d+\.\s+/.test(trimmed)) {
       const items: Array<{ text: string }> = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
@@ -140,7 +133,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Paragraph (join contiguous non-special lines)
     const pLines: string[] = [];
     while (i < lines.length) {
       const cur = lines[i].trim();
@@ -189,7 +181,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={`c-${keyIdx++}`}
-          className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[0.84em] font-semibold text-emerald-400"
+          className="apk-badge-latest rounded-md px-1.5 py-0.5 font-mono text-[0.84em] font-semibold"
         >
           {token.slice(1, -1)}
         </code>
@@ -225,7 +217,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
             href={lm[2]}
             target={isExternal ? "_blank" : undefined}
             rel={isExternal ? "noopener noreferrer" : undefined}
-            className="font-bold text-emerald-400 underline decoration-emerald-500/40 underline-offset-2 transition hover:text-emerald-300"
+            className="apk-link font-bold underline underline-offset-2"
           >
             {lm[1]}
           </a>
@@ -281,21 +273,21 @@ function ShikiCodeBlock({
   }
 
   return (
-    <div className="apk-code-shell my-3 overflow-hidden rounded-2xl border border-slate-500/25">
-      <div className="apk-divider flex items-center justify-between gap-2 border-b bg-slate-900/45 px-3.5 py-2 text-[10px]">
+    <div className="apk-card my-3 overflow-hidden rounded-2xl shadow-none">
+      <div className="apk-code-header flex items-center justify-between gap-2 px-3.5 py-2 text-[10px]">
         <span className="apk-text-muted inline-flex items-center gap-1.5 font-mono font-bold uppercase tracking-wider">
-          <Terminal className="h-3 w-3 text-emerald-400" />
+          <Terminal className="apk-accent-emerald h-3 w-3" />
           {normalized === "text" ? "code" : normalized}
         </span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="apk-text-secondary inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 font-bold transition hover:bg-emerald-500/15 hover:text-emerald-400"
+          className="apk-text-secondary inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 font-bold transition hover:bg-emerald-500/15"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
-              <span className="text-emerald-400">Copied</span>
+              <Check className="apk-accent-emerald h-3 w-3" />
+              <span className="apk-accent-emerald">Copied</span>
             </>
           ) : (
             <>
@@ -346,7 +338,7 @@ export function MarkdownViewer({
             return (
               <h1
                 key={idx}
-                className="apk-text-primary mt-3 border-b border-slate-500/20 pb-1.5 text-base font-black sm:text-lg"
+                className="apk-text-primary apk-divider mt-3 border-b pb-1.5 text-base font-black sm:text-lg"
               >
                 {renderInlineMarkdown(block.text)}
               </h1>
@@ -366,7 +358,7 @@ export function MarkdownViewer({
             return (
               <h3
                 key={idx}
-                className="apk-text-primary mt-2.5 flex items-center gap-1.5 text-[13px] font-extrabold text-emerald-400 sm:text-sm"
+                className="apk-accent-emerald mt-2.5 flex items-center gap-1.5 text-[13px] font-extrabold sm:text-sm"
               >
                 {renderInlineMarkdown(block.text)}
               </h3>
@@ -408,7 +400,7 @@ export function MarkdownViewer({
             >
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="apk-divider border-b bg-slate-500/10">
+                  <tr className="apk-divider border-b">
                     {block.headers.map((h, hIdx) => (
                       <th
                         key={hIdx}
@@ -453,12 +445,12 @@ export function MarkdownViewer({
                 <li key={lIdx} className="flex items-start gap-2 leading-relaxed">
                   {typeof item.checked === "boolean" ? (
                     item.checked ? (
-                      <CheckSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <CheckSquare className="apk-accent-emerald mt-0.5 h-3.5 w-3.5 shrink-0" />
                     ) : (
                       <Square className="apk-text-muted mt-0.5 h-3.5 w-3.5 shrink-0" />
                     )
                   ) : (
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
                   )}
                   <span className="min-w-0 flex-1">
                     {renderInlineMarkdown(item.text)}

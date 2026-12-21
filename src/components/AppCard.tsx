@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Ban,
   Check,
   Download,
   Lock,
@@ -59,12 +60,12 @@ export function AppCard({
     }
   }, [preferredPlatform, osReady, detectedOs, app.availablePlatforms]);
 
-  // Available editions for the currently selected OS
+  // Available editions for the currently selected OS (non-deprecated preferred)
   const editionsForPlatform = useMemo(() => {
     const list = Array.from(
       new Set(
         app.releases
-          .filter((r) => r.platform === selectedPlatform)
+          .filter((r) => r.platform === selectedPlatform && !r.isDeprecated)
           .map((r) => r.edition)
           .filter(Boolean)
       )
@@ -90,7 +91,7 @@ export function AppCard({
         selectedPlatform,
         editionsForPlatform.length > 1 ? selectedEdition : null
       ) ||
-      app.releases[0] ||
+      app.releases.find((r) => !r.isDeprecated) ||
       null,
     [app.releases, selectedPlatform, editionsForPlatform.length, selectedEdition]
   );
@@ -106,7 +107,15 @@ export function AppCard({
     );
     if (!targetRelease) {
       onDownloadStatus?.(
-        `No downloadable file uploaded yet for ${PLATFORM_MAP[targetPlatform].label}.`,
+        `No active downloadable build available for ${PLATFORM_MAP[targetPlatform].label}.`,
+        true
+      );
+      return;
+    }
+
+    if (targetRelease.isDeprecated) {
+      onDownloadStatus?.(
+        `v${targetRelease.version} is deprecated and cannot be downloaded.`,
         true
       );
       return;
@@ -139,7 +148,7 @@ export function AppCard({
   }
 
   return (
-    <div className="apk-card group flex flex-col justify-between gap-4 rounded-3xl p-5 transition duration-150 hover:-translate-y-0.5 hover:border-emerald-500/50">
+    <div className="apk-card group flex flex-col justify-between gap-4 rounded-3xl p-5 transition duration-150 hover:-translate-y-0.5">
       <div className="space-y-3.5">
         <div className="flex items-start gap-3.5">
           <Link href={`/app/${encodeURIComponent(app.slug)}?os=${selectedPlatform}`}>
@@ -152,34 +161,34 @@ export function AppCard({
             />
           </Link>
 
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <Link
                 href={`/app/${encodeURIComponent(app.slug)}?os=${selectedPlatform}`}
-                className="apk-text-primary truncate text-base font-black tracking-tight transition group-hover:text-emerald-400"
+                className="apk-text-primary truncate text-base font-black tracking-tight transition group-hover:underline"
               >
                 {app.name}
               </Link>
-              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+              <span className="apk-badge-latest rounded-full px-2 py-0.5 text-[10px] font-bold">
                 {app.category}
               </span>
               {app.githubSync?.enabled && (
                 <span
                   title={`Auto-synced live from ${app.githubSync.repo}`}
-                  className="inline-flex items-center gap-0.5 rounded-full bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-cyan-400"
+                  className="apk-badge-live inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold"
                 >
                   <RefreshCw className="h-2.5 w-2.5" />
                   Live
                 </span>
               )}
               {app.featured && (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-400">
+                <span className="apk-badge-prerelease inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold">
                   <Sparkles className="h-2.5 w-2.5" />
                   Featured
                 </span>
               )}
             </div>
-            <p className="apk-text-muted line-clamp-2 text-xs leading-relaxed">
+            <p className="apk-text-secondary line-clamp-2 text-xs leading-relaxed">
               {app.tagline || app.description}
             </p>
           </div>
@@ -190,7 +199,7 @@ export function AppCard({
           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
             <span className="apk-text-muted">Available Platforms</span>
             {isDetectedMatch && (
-              <span className="text-emerald-400">Matches your OS</span>
+              <span className="apk-accent-emerald">Matches your OS</span>
             )}
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -216,13 +225,13 @@ export function AppCard({
                           rel ? formatExtLabel(rel.fileFormat) : meta.primaryExt
                         })`
                   }
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition ${
-                    isSelected
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-                      : "apk-inset apk-text-secondary hover:border-emerald-500/45 hover:text-emerald-400"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
+                    isSelected ? "apk-pill-active" : "apk-pill"
                   }`}
                 >
-                  <PlatformIcon platform={plat} className="h-3.5 w-3.5 shrink-0" />
+                  <span style={{ color: meta.accent }}>
+                    <PlatformIcon platform={plat} className="h-3.5 w-3.5 shrink-0" />
+                  </span>
                   <span>{meta.shortLabel}</span>
                   {rel && (
                     <span className="font-mono text-[9px] opacity-80">
@@ -235,7 +244,7 @@ export function AppCard({
           </div>
         </div>
 
-        {/* Multi-Edition Switcher (shown automatically when e.g. Standard + Lite exist!) */}
+        {/* Multi-Edition Switcher */}
         {editionsForPlatform.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="apk-text-muted text-[10px] font-bold uppercase">
@@ -246,10 +255,8 @@ export function AppCard({
                 key={ed}
                 type="button"
                 onClick={() => setSelectedEdition(ed)}
-                className={`cursor-pointer rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition ${
-                  selectedEdition === ed
-                    ? "border-cyan-500 bg-cyan-500/15 text-cyan-400"
-                    : "apk-inset apk-text-muted hover:text-cyan-400"
+                className={`cursor-pointer rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                  selectedEdition === ed ? "apk-pill-cyan-active" : "apk-pill"
                 }`}
               >
                 {ed}
@@ -266,9 +273,7 @@ export function AppCard({
             type="button"
             onClick={() => triggerDownloadForPlatform(selectedPlatform)}
             className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
-              user
-                ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"
-                : "apk-inset apk-text-primary border-emerald-500/40 hover:bg-emerald-600 hover:text-white"
+              user ? "apk-btn-primary" : "apk-btn-secondary"
             }`}
           >
             <span className="flex min-w-0 items-center gap-2">
@@ -277,7 +282,7 @@ export function AppCard({
               ) : user ? (
                 <Download className="h-4 w-4 shrink-0" />
               ) : (
-                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <Lock className="apk-accent-amber h-3.5 w-3.5 shrink-0" />
               )}
               <span className="truncate">
                 {justStarted
@@ -293,13 +298,18 @@ export function AppCard({
                       )})`}
               </span>
             </span>
-            <span className="shrink-0 rounded-lg bg-black/20 px-2 py-0.5 font-mono text-[10px]">
+            <span
+              className={`shrink-0 rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
+                user ? "bg-black/20 text-white" : "apk-badge-latest"
+              }`}
+            >
               v{activeRelease.version}
             </span>
           </button>
         ) : (
-          <div className="apk-inset apk-text-muted rounded-2xl px-3.5 py-2.5 text-center text-xs">
-            No release files found yet
+          <div className="apk-badge-deprecated flex items-center justify-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-center text-xs font-bold">
+            <Ban className="h-3.5 w-3.5" />
+            No active downloadable builds
           </div>
         )}
 
@@ -310,7 +320,7 @@ export function AppCard({
           </span>
           <Link
             href={`/app/${encodeURIComponent(app.slug)}?os=${selectedPlatform}`}
-            className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:underline"
+            className="apk-link inline-flex items-center gap-1 font-bold"
           >
             All Versions &amp; Files
             <ArrowRight className="h-3.5 w-3.5" />
