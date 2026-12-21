@@ -190,6 +190,13 @@ export function detectClientArch(): CpuArch {
   return "universal";
 }
 
+export function detectClientOs(): { platform: PlatformId; arch: CpuArch } {
+  return {
+    platform: detectClientPlatform(),
+    arch: detectClientArch(),
+  };
+}
+
 /**
  * Infers an app edition/variant label from a filename (e.g. "focusflow-lite-v1.0.apk" -> "Lite").
  */
