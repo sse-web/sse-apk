@@ -629,6 +629,7 @@ export async function listApkApps(opts?: {
           forceRefresh: opts?.forceRefresh,
           skipLiveSync: opts?.skipLiveSync,
           includePrereleasesOverride: opts?.includePrereleasesOverride,
+          fetchAllReleases: opts?.fetchAllReleases,
         });
       })
     );
@@ -645,6 +646,7 @@ export async function getApkAppBySlug(
     forceRefresh?: boolean;
     skipLiveSync?: boolean;
     includePrereleasesOverride?: boolean;
+    fetchAllReleases?: boolean;
   }
 ): Promise<ApkAppDTO | null> {
   const clean = slugifyApp(slug);
@@ -672,6 +674,7 @@ export async function getApkAppBySlug(
       forceRefresh: opts?.forceRefresh,
       skipLiveSync: opts?.skipLiveSync,
       includePrereleasesOverride: opts?.includePrereleasesOverride,
+      fetchAllReleases: opts?.fetchAllReleases,
     });
   } catch {
     return getFallbackApps(includeRawUrls).find((a) => a.slug === clean) || null;

@@ -19,6 +19,7 @@ import {
   FlaskConical,
   Info,
   Layers,
+  Loader2,
   Lock,
   QrCode,
   RefreshCw,
@@ -1283,7 +1284,7 @@ function AppDetailInner() {
                 <div className="apk-deprecated-card mt-3 rounded-2xl p-4">
                   <DeprecationRulePicker
                     compact
-                    availableVersions={versionGroups.map((g) => g.version)}
+                    availableVersions={allVersionGroups.map((g) => g.version)}
                     selectedRules={app.deprecatedVersions || []}
                     disabled={mutatingDepKey !== null}
                     onChange={(nextRules) =>
