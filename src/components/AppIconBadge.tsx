@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -23,12 +23,43 @@ export function AppIconBadge({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [icon]);
+
   const dims =
     size === "sm"
       ? "h-9 w-9 rounded-xl p-1.5 text-xs"
       : size === "lg"
         ? "h-14 w-14 rounded-2xl p-3 text-base"
         : "h-11 w-11 rounded-2xl p-2 text-xs";
+
+  const imgDims =
+    size === "sm"
+      ? "h-9 w-9 rounded-xl p-1"
+      : size === "lg"
+        ? "h-14 w-14 rounded-2xl p-1.5"
+        : "h-11 w-11 rounded-2xl p-1";
+
+  if (icon && !imgFailed) {
+    return (
+      <span
+        className={`inline-flex shrink-0 items-center justify-center overflow-hidden ${imgDims}`}
+        style={{
+          backgroundColor: `${accent}16`,
+          border: `1px solid ${accent}38`,
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={icon}
+          alt={name}
+          onError={() => setImgFailed(true)}
+          className="h-full w-full rounded-lg object-contain"
+        />
+      </span>
+    );
+  }
 
   if (iconSvg) {
     return (
@@ -41,26 +72,6 @@ export function AppIconBadge({
         }}
         dangerouslySetInnerHTML={{ __html: iconSvg }}
       />
-    );
-  }
-
-  if (icon && !imgFailed) {
-    return (
-      <span
-        className={`inline-flex shrink-0 items-center justify-center overflow-hidden ${dims}`}
-        style={{
-          backgroundColor: `${accent}16`,
-          border: `1px solid ${accent}38`,
-        }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={icon}
-          alt={name}
-          onError={() => setImgFailed(true)}
-          className="h-full w-full rounded-xl object-contain"
-        />
-      </span>
     );
   }
 

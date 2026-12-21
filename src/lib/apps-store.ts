@@ -67,6 +67,22 @@ export function slugifyApp(raw: string): string {
     .slice(0, 64);
 }
 
+export function sanitizeIconUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) && trimmed.length <= 2048) {
+    return trimmed;
+  }
+  if (
+    /^data:image\/(png|webp|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) &&
+    trimmed.length <= 350_000
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function sanitizeInlineSvg(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -392,10 +408,7 @@ export function serializeApkApp(
       typeof doc.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(doc.accent)
         ? doc.accent
         : "#10b981",
-    icon:
-      typeof doc.icon === "string" && /^https?:\/\//i.test(doc.icon.trim())
-        ? doc.icon.trim()
-        : null,
+    icon: sanitizeIconUrl(doc.icon),
     iconSvg: sanitizeInlineSvg(doc.iconSvg),
     websiteUrl:
       typeof doc.websiteUrl === "string" &&

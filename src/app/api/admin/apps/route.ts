@@ -10,6 +10,7 @@ import {
   normalizeGitHubSyncConfig,
   normalizePlatformList,
   normalizeReleaseNotesMap,
+  sanitizeIconUrl,
   sanitizeInlineSvg,
   slugifyApp,
 } from "@/lib/apps-store";
@@ -90,7 +91,18 @@ const appBodySchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional()
     .default("#10b981"),
-  icon: z.string().trim().url().optional().or(z.literal("")),
+  icon: z
+    .string()
+    .trim()
+    .max(350_000)
+    .refine(
+      (val) =>
+        val === "" ||
+        /^https?:\/\//i.test(val) ||
+        /^data:image\/(png|webp|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(val),
+      { message: "Logo must be an https:// image URL or a PNG/WebP/JPG upload." }
+    )
+    .optional(),
   iconSvg: z.string().trim().max(12_000).optional().or(z.literal("")),
   websiteUrl: z.string().trim().url().optional().or(z.literal("")),
   githubUrl: z.string().trim().url().optional().or(z.literal("")),
@@ -236,7 +248,7 @@ export async function POST(req: Request) {
     description: d.description || "",
     category: d.category || "SSE App",
     accent: d.accent,
-    icon: d.icon || null,
+    icon: sanitizeIconUrl(d.icon),
     iconSvg: sanitizeInlineSvg(d.iconSvg),
     websiteUrl: d.websiteUrl || null,
     githubUrl: d.githubUrl || null,
@@ -308,7 +320,7 @@ export async function PATCH(req: Request) {
   if (d.description !== undefined) updates.description = d.description;
   if (d.category !== undefined) updates.category = d.category;
   if (d.accent !== undefined) updates.accent = d.accent;
-  if (d.icon !== undefined) updates.icon = d.icon || null;
+  if (d.icon !== undefined) updates.icon = sanitizeIconUrl(d.icon);
   if (d.iconSvg !== undefined) updates.iconSvg = sanitizeInlineSvg(d.iconSvg);
   if (d.websiteUrl !== undefined) updates.websiteUrl = d.websiteUrl || null;
   if (d.githubUrl !== undefined) updates.githubUrl = d.githubUrl || null;
