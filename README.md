@@ -1,16 +1,23 @@
 # SSE APK (Nuxt 4 + Nuxt UI v4) — v3.0.0
 
-Official app distribution hub for the SSE ecosystem, rebuilt with **Nuxt 4**, **Nuxt UI v4 (`@nuxt/ui`)**, **Tailwind CSS v4**, and **Nitro** serverless APIs.
+Official app distribution hub for the SSE ecosystem, built with **Nuxt 4**, **Nuxt UI v4 (`@nuxt/ui`)**, **Tailwind CSS v4**, and **Nitro** serverless APIs.
 
-## Features
+## 3 Switchable UI Themes (Zero Code Changes Needed)
 
-- **Nuxt UI v4 Dark & Light Design**: Semantic color system (`emerald` primary, `slate` neutral), instant theme switcher (`<UColorModeButton />`), and crisp high-contrast surfaces.
-- **Strict Single Latest Release**: Automatically highlights only the newest stable, non-prerelease, non-deprecated build in an expanded hero card.
-- **All GitHub Releases & Pre-releases**: Paginates through all GitHub releases (up to 500 per app), with channel filters (`All`, `Stable`, `Pre-releases`, `Deprecated`).
-- **Accordion History for Older Versions**: Collapsible `<UAccordion type="multiple" />` with Expand All / Collapse All controls.
-- **Wildcard Deprecation Blocking**: Block exact versions or version ranges (`v1.x`, `v1.1.x`, `1.*`) using a combobox + checkbox selector in both the Studio wizard and the App Detail Admin panel. Blocked versions return HTTP `403` at `/api/download`.
-- **PNG Logo Upload**: Upload PNG/WebP/JPG icons (auto-resized to 256×256 transparent PNG data URI), paste an image URL, or embed inline SVG.
-- **Differential Updates & SHA-256 Verification**: Preserves `/api/updates/[slug]` manifests, streaming Range-enabled `/api/download`, QR codes, and client-side Web Crypto SHA-256 verification.
+Switch between all three complete UI experiences anytime — via URL, the built-in **UI Style switcher** in the header/sidebar, or the `NUXT_PUBLIC_DEFAULT_UI_THEME` environment variable:
+
+| Theme | Route | Description |
+| --- | --- | --- |
+| **Native Bento** | `/bento` | Airy App Store storefront, 4-column horizontal stats strip, inline Download + QR/Share row, clean mobile bottom tabs |
+| **Linear Precision** | `/linear` | Razor-thin 1px hairline developer hub, subtle emerald spotlight, 2-column sticky sidebar + release timeline, monochrome primary CTAs |
+| **Expressive Aurora** | `/expressive` | Ambient icon-tinted hero banners, desktop left sidebar, soft rounded cards, and floating glassmorphic mobile bottom dock |
+
+Visiting `/bento`, `/linear`, or `/expressive` saves the selection in a persistent SSR-safe cookie (`sse_ui_theme`) so every page (`/app/[slug]`, `/downloads`, `/studio`) stays in that UI style.
+
+To change the site-wide default on Vercel without editing any file, set:
+```bash
+NUXT_PUBLIC_DEFAULT_UI_THEME=bento   # or linear, or expressive
+```
 
 ## Quick Start
 
@@ -20,10 +27,8 @@ cp .env.example .env
 npm run dev
 ```
 
-## Production Build & Vercel Deployment
+## Production Build
 
 ```bash
 npm run build
 ```
-
-All existing Vercel environment variables (`MONGODB_URI`, `SSE_CLIENT_ID`, `SSE_CLIENT_SECRET`, `SESSION_SECRET`, `GITHUB_API_TOKEN`, `APK_ADMIN_*`, etc.) work out of the box. In Vercel Project Settings, ensure the **Framework Preset** is set to **Nuxt.js**.

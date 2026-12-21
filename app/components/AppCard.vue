@@ -8,168 +8,240 @@ import {
 
 const props = defineProps<{
   app: ApkAppDTO;
-  preferredPlatform?: PlatformId | null;
+  preferredOs: PlatformId;
 }>();
 
-const router = useRouter();
-const { user, detectedOs, osReady } = useApkAuth();
-
-const selectedPlatform = computed<PlatformId>(() => {
-  if (
-    props.preferredPlatform &&
-    props.app.availablePlatforms.includes(props.preferredPlatform)
-  ) {
-    return props.preferredPlatform;
-  }
-  if (osReady.value && props.app.availablePlatforms.includes(detectedOs.value)) {
-    return detectedOs.value;
-  }
-  return props.app.availablePlatforms[0] || "android";
-});
+const { isBento, isLinear, isExpressive } = useUiTheme();
 
 const bestRelease = computed(() => {
   return (
-    pickBestReleaseForPlatform(props.app.releases, selectedPlatform.value) ||
+    pickBestReleaseForPlatform(props.app.releases, props.preferredOs) ||
+    props.app.releases.find((r) => r.isLatest && !r.isDeprecated) ||
     props.app.releases.find((r) => !r.isDeprecated) ||
     null
   );
 });
 
-const downloadCountLabel = computed(() => {
-  const n = props.app.totalDownloads || 0;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
+const latestVersion = computed(
+  () => bestRelease.value?.version || props.app.latestVersion || null
+);
+
+const uniquePlatforms = computed<PlatformId[]>(() => {
+  const seen = new Set<PlatformId>();
+  for (const r of props.app.releases) {
+    if (!r.isDeprecated) seen.add(r.platform);
+  }
+  return Array.from(seen).slice(0, 4);
 });
 
-function handleQuickDownload() {
-  if (!bestRelease.value || bestRelease.value.isDeprecated) {
-    void router.push(`/app/${encodeURIComponent(props.app.slug)}`);
-    return;
-  }
-  const url = `/api/download?app=${encodeURIComponent(props.app.slug)}&release=${encodeURIComponent(bestRelease.value.id)}`;
-  if (!user.value) {
-    const nextUrl = `/app/${encodeURIComponent(props.app.slug)}?release=${encodeURIComponent(bestRelease.value.id)}&autoDownload=1`;
-    void router.push(`/sign-in?next=${encodeURIComponent(nextUrl)}`);
-    return;
-  }
-  window.location.href = url;
-}
+const totalDownloadsLabel = computed(() => {
+  const n = props.app.totalDownloads || 0;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+});
 </script>
 
 <template>
-  <UCard
-    class="group flex h-full flex-col transition-all duration-200 hover:-translate-y-0.5 hover:ring-1 hover:ring-primary/50"
-    :ui="{
-      body: 'flex flex-1 flex-col gap-4 p-5',
-      footer: 'p-4 pt-0',
-    }"
+  <!-- ======================================================================
+       LINEAR CARD: Razor-sharp hairline developer card
+       ====================================================================== -->
+  <NuxtLink
+    v-if="isLinear"
+    :to="`/app/${app.slug}`"
+    class="group flex flex-col justify-between rounded-xl border border-default bg-elevated p-4 transition-all hover:border-accented"
   >
-    <!-- Header -->
-    <div class="flex items-start gap-3.5">
-      <AppIconBadge
-        :name="app.name"
-        :accent="app.accent"
-        :icon="app.icon"
-        :icon-svg="app.iconSvg"
-        size="md"
-      />
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <NuxtLink
-            :to="`/app/${encodeURIComponent(app.slug)}`"
-            class="truncate text-base font-black tracking-tight text-highlighted transition group-hover:text-primary"
-          >
-            {{ app.name }}
-          </NuxtLink>
-          <UBadge
-            v-if="app.featured"
-            color="warning"
-            variant="subtle"
-            size="xs"
-            icon="i-lucide-star"
-            label="Featured"
+    <div>
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <AppIconBadge
+            :name="app.name"
+            :icon-url="app.iconUrl"
+            :icon-svg="app.iconSvg"
+            :accent-color="app.accentColor"
+            size="md"
           />
-          <UBadge
-            v-if="app.githubSync?.enabled"
-            color="info"
-            variant="subtle"
-            size="xs"
-            icon="i-lucide-refresh-cw"
-            label="Live"
-          />
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h3 class="truncate text-sm font-semibold text-highlighted group-hover:text-primary transition-colors">
+                {{ app.name }}
+              </h3>
+              <span
+                v-if="app.githubSync?.enabled"
+                class="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                title="GitHub Live Sync"
+              />
+            </div>
+            <p class="mt-0.5 truncate font-mono text-[11px] text-muted">
+              {{ latestVersion ? `v${latestVersion}` : "No builds" }}
+              <span v-if="app.category"> · {{ app.category }}</span>
+            </p>
+          </div>
         </div>
 
-        <div class="mt-1 flex flex-wrap items-center gap-1.5">
-          <UBadge color="neutral" variant="soft" size="xs" :label="app.category" />
-          <UBadge
-            v-if="bestRelease"
-            color="primary"
-            variant="subtle"
-            size="xs"
-            :label="`v${bestRelease.version}`"
-          />
-          <span class="inline-flex items-center gap-1 text-[11px] font-medium text-muted">
-            <UIcon name="i-lucide-download" class="size-3" />
-            {{ downloadCountLabel }}
-          </span>
-        </div>
+        <UIcon
+          name="i-lucide-arrow-up-right"
+          class="size-4 shrink-0 text-muted opacity-40 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
+        />
       </div>
+
+      <p class="mt-3 line-clamp-2 text-xs leading-relaxed text-muted">
+        {{ app.tagline || app.description || "Verified multi-platform release." }}
+      </p>
     </div>
 
-    <!-- Tagline -->
-    <p class="line-clamp-2 flex-1 text-xs leading-relaxed text-muted">
-      {{ app.tagline || "Official SSE World application release." }}
-    </p>
+    <div class="mt-4 flex items-center justify-between border-t border-default/70 pt-3">
+      <div class="flex items-center gap-1.5 text-muted">
+        <PlatformIcon
+          v-for="plat in uniquePlatforms"
+          :key="plat"
+          :platform="plat"
+          class="size-3.5"
+        />
+        <span class="ml-1 font-mono text-[11px]">{{ totalDownloadsLabel }} dl</span>
+      </div>
 
-    <!-- Platforms -->
-    <div class="flex flex-wrap items-center gap-1.5">
-      <UBadge
-        v-for="plat in app.availablePlatforms"
-        :key="plat"
-        :color="plat === selectedPlatform ? 'primary' : 'neutral'"
-        :variant="plat === selectedPlatform ? 'soft' : 'outline'"
-        size="xs"
-        class="inline-flex items-center gap-1"
+      <span
+        v-if="bestRelease"
+        class="inline-flex items-center gap-1 rounded-md bg-highlighted px-2.5 py-1 text-[11px] font-semibold text-inverted transition-opacity group-hover:opacity-90"
       >
-        <PlatformIcon :platform="plat" class="size-3" />
-        <span>{{ PLATFORM_MAP[plat].shortLabel }}</span>
-      </UBadge>
+        <UIcon name="i-lucide-download" class="size-3" />
+        {{ formatExtLabel(bestRelease.fileFormat) }}
+      </span>
+    </div>
+  </NuxtLink>
+
+  <!-- ======================================================================
+       EXPRESSIVE CARD: Soft rounded-3xl card with dynamic ambient tint
+       ====================================================================== -->
+  <NuxtLink
+    v-else-if="isExpressive"
+    :to="`/app/${app.slug}`"
+    class="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-default bg-elevated p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
+  >
+    <!-- Ambient icon-tinted top glow -->
+    <div
+      class="pointer-events-none absolute inset-x-0 top-0 h-24 opacity-15 transition-opacity group-hover:opacity-25 dark:opacity-25"
+      :style="{
+        background: `radial-gradient(80% 100% at 20% 0%, ${app.accentColor || '#8b5cf6'}, transparent 75%)`,
+      }"
+    />
+
+    <div class="relative">
+      <div class="flex items-center gap-3.5">
+        <AppIconBadge
+          :name="app.name"
+          :icon-url="app.iconUrl"
+          :icon-svg="app.iconSvg"
+          :accent-color="app.accentColor"
+          size="lg"
+        />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <h3 class="truncate text-base font-bold tracking-tight text-highlighted">
+              {{ app.name }}
+            </h3>
+          </div>
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+            <span class="truncate">{{ app.category || "SSE App" }}</span>
+            <span v-if="latestVersion">·</span>
+            <span v-if="latestVersion" class="font-mono text-[11px] font-medium text-violet-600 dark:text-violet-400">
+              v{{ latestVersion }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <p class="mt-3.5 line-clamp-2 text-xs leading-relaxed text-muted">
+        {{ app.tagline || app.description || "Verified release from the SSE ecosystem." }}
+      </p>
     </div>
 
-    <template #footer>
-      <div class="flex items-center gap-2 border-t border-muted pt-3.5">
-        <UButton
-          v-if="bestRelease"
-          color="primary"
-          variant="solid"
-          size="sm"
-          icon="i-lucide-download"
-          class="flex-1 justify-center font-bold"
-          @click="handleQuickDownload"
-        >
-          Download {{ formatExtLabel(bestRelease.fileFormat) }}
-        </UButton>
-        <UButton
-          v-else
-          color="neutral"
-          variant="subtle"
-          size="sm"
-          icon="i-lucide-ban"
-          label="No Active Build"
-          disabled
-          class="flex-1 justify-center"
-        />
+    <div class="relative mt-5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs text-muted">
+        <span class="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2.5 py-1 text-[11px] font-medium">
+          <UIcon name="i-lucide-download" class="size-3" />
+          {{ totalDownloadsLabel }}
+        </span>
+        <div class="flex items-center gap-1">
+          <PlatformIcon
+            v-for="plat in uniquePlatforms"
+            :key="plat"
+            :platform="plat"
+            class="size-3.5"
+          />
+        </div>
+      </div>
 
-        <UButton
-          :to="`/app/${encodeURIComponent(app.slug)}`"
-          color="neutral"
-          variant="outline"
-          size="sm"
-          trailing-icon="i-lucide-arrow-right"
-          label="Details"
+      <span
+        class="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-violet-600/25 transition-transform group-hover:scale-[1.03] dark:bg-violet-500"
+      >
+        Get
+        <UIcon name="i-lucide-arrow-right" class="size-3.5" />
+      </span>
+    </div>
+  </NuxtLink>
+
+  <!-- ======================================================================
+       BENTO CARD: Clean Native App Store Bento tile (airy, tonal, zero clutter)
+       ====================================================================== -->
+  <NuxtLink
+    v-else
+    :to="`/app/${app.slug}`"
+    class="group flex flex-col justify-between rounded-2xl bg-elevated p-4.5 ring-1 ring-default transition-all duration-200 hover:ring-primary/40 hover:shadow-md"
+  >
+    <div>
+      <div class="flex items-center gap-3.5">
+        <AppIconBadge
+          :name="app.name"
+          :icon-url="app.iconUrl"
+          :icon-svg="app.iconSvg"
+          :accent-color="app.accentColor"
+          size="md"
+        />
+        <div class="min-w-0 flex-1">
+          <h3 class="truncate text-[15px] font-bold tracking-tight text-highlighted group-hover:text-primary transition-colors">
+            {{ app.name }}
+          </h3>
+          <p class="mt-0.5 truncate text-xs text-muted">
+            {{ app.tagline || app.category || "SSE App" }}
+          </p>
+        </div>
+        <span
+          class="shrink-0 rounded-full bg-emerald-500/12 px-3 py-1 text-xs font-semibold text-emerald-600 transition-colors group-hover:bg-emerald-500 group-hover:text-white dark:text-emerald-400 dark:group-hover:text-white"
+        >
+          Get
+        </span>
+      </div>
+
+      <p
+        v-if="app.description"
+        class="mt-3 line-clamp-2 text-xs leading-relaxed text-muted"
+      >
+        {{ app.description }}
+      </p>
+    </div>
+
+    <div class="mt-4 flex items-center justify-between gap-2 pt-3 border-t border-default/60 text-[11px] text-muted">
+      <div class="flex items-center gap-2 min-w-0">
+        <span
+          v-if="latestVersion"
+          class="font-mono font-semibold text-highlighted"
+        >
+          v{{ latestVersion }}
+        </span>
+        <span v-if="latestVersion">·</span>
+        <span class="truncate">{{ totalDownloadsLabel }} downloads</span>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <PlatformIcon
+          v-for="plat in uniquePlatforms"
+          :key="plat"
+          :platform="plat"
+          class="size-3.5"
+          :title="PLATFORM_MAP[plat]?.label"
         />
       </div>
-    </template>
-  </UCard>
+    </div>
+  </NuxtLink>
 </template>

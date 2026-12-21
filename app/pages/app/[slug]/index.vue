@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import type { AccordionItem } from "@nuxt/ui";
 import type {
   ApkAppDTO,
-  FileFormat,
   PlatformId,
   ReleaseBuildDTO,
 } from "../../../../shared/types/apk";
@@ -11,407 +9,132 @@ import {
   compareVersionsDesc,
   formatExtLabel,
   pickBestReleaseForPlatform,
-  versionMatchesDeprecationRule,
 } from "../../../../shared/utils/platforms";
 
 interface VersionGroup {
   version: string;
   createdAt: string;
+  changelog: string;
   isLatest: boolean;
   isPrerelease: boolean;
   isDeprecated: boolean;
-  deprecationReason: string | null;
-  notes: string;
-  files: ReleaseBuildDTO[];
+  releases: ReleaseBuildDTO[];
 }
 
 const route = useRoute();
-const router = useRouter();
 const toast = useToast();
-const { user, detectedOs, osReady } = useApkAuth();
+const { user, detectedOs } = useApkAuth();
+const { isBento, isLinear, isExpressive } = useUiTheme();
 
-const slug = computed(() =>
-  decodeURIComponent(String(route.params.slug || ""))
+const slug = computed(() => String(route.params.slug || ""));
+
+const { data, pending, error, refresh } = await useFetch<{ app: ApkAppDTO }>(
+  () => `/api/apps/${encodeURIComponent(slug.value)}`,
+  {
+    watch: [slug],
+  }
 );
 
-const app = ref<ApkAppDTO | null>(null);
-const loading = ref(true);
-const notFound = ref(false);
-const syncing = ref(false);
-const mutatingDepKey = ref<string | null>(null);
-const showDepManager = ref(false);
+const app = computed(() => data.value?.app || null);
 
-const selectedTab = ref<"all" | PlatformId>("all");
-const selectedChannel = ref<"all" | "stable" | "prerelease" | "deprecated">(
-  "all"
-);
+const selectedPlatform = ref<PlatformId | "all">("all");
 const selectedEdition = ref<string>("all");
-const selectedFormat = ref<"all" | FileFormat>("all");
+const channelFilter = ref<"all" | "stable" | "prerelease" | "deprecated">("all");
 const releaseSearch = ref("");
-const openAccordions = ref<string[]>([]);
-const expandedChecksumId = ref<string | null>(null);
+const openAccordionValues = ref<string[]>([]);
 
-const qrModalOpen = ref(false);
-const qrTarget = ref<{ fileName: string; downloadUrl: string }>({
-  fileName: "",
-  downloadUrl: "",
+const qrRelease = ref<ReleaseBuildDTO | null>(null);
+const qrOpen = computed({
+  get: () => Boolean(qrRelease.value),
+  set: (v: boolean) => {
+    if (!v) qrRelease.value = null;
+  },
 });
 
-async function loadApp() {
-  loading.value = true;
-  notFound.value = false;
-  try {
-    const data = await $fetch<{ app: ApkAppDTO }>(
-      `/api/apps/${encodeURIComponent(slug.value)}`
-    );
-    app.value = data.app || null;
-    if (!app.value) notFound.value = true;
-  } catch {
-    app.value = null;
-    notFound.value = true;
-  } finally {
-    loading.value = false;
-  }
-}
+const syncing = ref(false);
+const deprecateModalOpen = ref(false);
+const savingDeprecated = ref(false);
+const draftDeprecatedRules = ref<string[]>([]);
 
 watch(
-  slug,
-  () => {
-    void loadApp();
-  },
-  { immediate: true }
-);
-
-// Auto-open version accordion from ?version= deep link
-watch(
-  () => [route.query.version, app.value?.slug],
-  ([ver]) => {
-    if (ver) {
-      const clean = String(ver).replace(/^v/i, "").trim();
-      if (clean && !openAccordions.value.includes(clean)) {
-        openAccordions.value = [...openAccordions.value, clean];
-      }
+  app,
+  (val) => {
+    if (val) {
+      draftDeprecatedRules.value = [...(val.deprecatedVersions || [])];
     }
   },
   { immediate: true }
 );
 
-function startDownload(rel: ReleaseBuildDTO) {
-  if (!app.value) return;
-  if (rel.isDeprecated) {
-    toast.add({
-      title: "Download Blocked",
-      description:
-        rel.deprecationReason ||
-        `Version v${rel.version} is deprecated and cannot be downloaded.`,
-      color: "error",
-      icon: "i-lucide-ban",
-    });
-    return;
-  }
-  const url = `/api/download?app=${encodeURIComponent(app.value.slug)}&release=${encodeURIComponent(rel.id)}`;
-  if (!user.value) {
-    const nextUrl = `/app/${encodeURIComponent(app.value.slug)}?release=${encodeURIComponent(rel.id)}&autoDownload=1`;
-    void router.push(`/sign-in?next=${encodeURIComponent(nextUrl)}`);
-    return;
-  }
-  window.location.href = url;
-}
-
-function openQr(rel: ReleaseBuildDTO) {
-  if (!app.value || rel.isDeprecated) return;
-  const origin = import.meta.client ? window.location.origin : "";
-  qrTarget.value = {
-    fileName: rel.fileName,
-    downloadUrl: `${origin}/api/download?app=${encodeURIComponent(app.value.slug)}&release=${encodeURIComponent(rel.id)}`,
-  };
-  qrModalOpen.value = true;
-}
-
-async function copyShareLink(version?: string) {
-  if (!import.meta.client || !app.value) return;
-  const base = `${window.location.origin}/app/${encodeURIComponent(app.value.slug)}`;
-  const url = version ? `${base}?version=${encodeURIComponent(version)}` : base;
-  try {
-    await navigator.clipboard.writeText(url);
-    toast.add({
-      title: "Link Copied",
-      description: version
-        ? `Direct link to v${version} copied.`
-        : "App page URL copied to clipboard.",
-      color: "success",
-      icon: "i-lucide-check",
-    });
-  } catch {
-    /* ignore */
-  }
-}
-
-async function copySha(sha: string) {
-  if (!import.meta.client) return;
-  try {
-    await navigator.clipboard.writeText(sha);
-    toast.add({
-      title: "SHA-256 Copied",
-      description: `${sha.slice(0, 20)}...`,
-      color: "success",
-      icon: "i-lucide-check",
-    });
-  } catch {
-    /* ignore */
-  }
-}
-
-async function handleForceSync() {
-  if (!app.value || !user.value?.isAdmin) return;
-  syncing.value = true;
-  try {
-    const res = await $fetch<{ fileCount: number }>("/api/admin/sync", {
-      method: "POST",
-      body: { slug: app.value.slug },
-    });
-    await loadApp();
-    toast.add({
-      title: "GitHub Sync Refreshed",
-      description: `Loaded ${res.fileCount} build(s) across all releases.`,
-      color: "success",
-      icon: "i-lucide-refresh-cw",
-    });
-  } catch {
-    toast.add({
-      title: "Sync Failed",
-      description: "Could not refresh GitHub releases.",
-      color: "error",
-    });
-  } finally {
-    syncing.value = false;
-  }
-}
-
-async function handleSaveDeprecationRules(nextRules: string[]) {
-  if (!app.value || !user.value?.isAdmin) return;
-  mutatingDepKey.value = "rules-bulk";
-  try {
-    await $fetch("/api/admin/apps", {
-      method: "PATCH",
-      body: {
-        slug: app.value.slug,
-        deprecatedVersions: nextRules,
-      },
-    });
-    await loadApp();
-    toast.add({
-      title: "Deprecation Rules Updated",
-      description:
-        nextRules.length > 0
-          ? `Active blocks: ${nextRules.map((r) => `v${r}`).join(", ")}`
-          : "All version deprecation rules cleared.",
-      color: "success",
-      icon: "i-lucide-shield-check",
-    });
-  } catch {
-    toast.add({
-      title: "Update Failed",
-      description: "Could not save deprecation rules.",
-      color: "error",
-    });
-  } finally {
-    mutatingDepKey.value = null;
-  }
-}
-
-async function handleToggleDeprecated(opts: {
-  type: "version" | "file";
-  target: string;
-  currentlyDeprecated: boolean;
-  label: string;
-}) {
-  if (!app.value || !user.value?.isAdmin) return;
-  const { type, target, currentlyDeprecated, label } = opts;
-  let reason: string | null = null;
-  if (!currentlyDeprecated && import.meta.client) {
-    const entered = window.prompt(
-      `Mark ${label} as Deprecated?\nUsers will NOT be able to download it.\n\nOptional reason (leave blank for default):`,
-      ""
-    );
-    if (entered === null) return;
-    reason = entered.trim() || null;
-  }
-
-  mutatingDepKey.value = `${type}:${target}`;
-  try {
-    const nextVersions = new Set(app.value.deprecatedVersions || []);
-    const nextIds = new Set(app.value.deprecatedReleaseIds || []);
-    const nextReasons: Record<string, string> = {
-      ...(app.value.deprecationReasons || {}),
-    };
-
-    if (type === "version") {
-      if (currentlyDeprecated) {
-        for (const v of Array.from(nextVersions)) {
-          if (v.toLowerCase() === target.toLowerCase()) nextVersions.delete(v);
-        }
-        delete nextReasons[target];
-      } else {
-        nextVersions.add(target);
-        if (reason) nextReasons[target] = reason;
-      }
-    } else {
-      if (currentlyDeprecated) {
-        nextIds.delete(target);
-        delete nextReasons[target];
-      } else {
-        nextIds.add(target);
-        if (reason) nextReasons[target] = reason;
-      }
-    }
-
-    await $fetch("/api/admin/apps", {
-      method: "PATCH",
-      body: {
-        slug: app.value.slug,
-        deprecatedVersions: Array.from(nextVersions),
-        deprecatedReleaseIds: Array.from(nextIds),
-        deprecationReasons: nextReasons,
-      },
-    });
-    await loadApp();
-    toast.add({
-      title: currentlyDeprecated ? "Restored" : "Marked Deprecated",
-      description: currentlyDeprecated
-        ? `${label} downloads are enabled again.`
-        : `${label} downloads are now blocked.`,
-      color: currentlyDeprecated ? "success" : "warning",
-    });
-  } catch {
-    toast.add({
-      title: "Action Failed",
-      description: "Could not update deprecation status.",
-      color: "error",
-    });
-  } finally {
-    mutatingDepKey.value = null;
-  }
-}
-
-const activePlatformForPrimary = computed<PlatformId>(() => {
-  if (selectedTab.value !== "all") return selectedTab.value;
-  if (osReady.value && app.value?.availablePlatforms.includes(detectedOs.value)) {
-    return detectedOs.value;
-  }
-  return app.value?.availablePlatforms[0] || "android";
+const availablePlatforms = computed<PlatformId[]>(() => {
+  if (!app.value) return [];
+  const set = new Set<PlatformId>();
+  for (const r of app.value.releases) set.add(r.platform);
+  return Array.from(set);
 });
 
-const primaryBuild = computed(() => {
+const availableEditions = computed<string[]>(() => {
+  if (!app.value) return [];
+  const set = new Set<string>();
+  for (const r of app.value.releases) {
+    if (r.edition) set.add(r.edition);
+  }
+  return Array.from(set);
+});
+
+const primaryDownload = computed<ReleaseBuildDTO | null>(() => {
   if (!app.value) return null;
+  const targetOs =
+    selectedPlatform.value === "all" ? detectedOs.value : selectedPlatform.value;
   return (
     pickBestReleaseForPlatform(
       app.value.releases,
-      activePlatformForPrimary.value,
+      targetOs,
       selectedEdition.value === "all" ? null : selectedEdition.value
     ) ||
+    app.value.releases.find((r) => r.isLatest && !r.isDeprecated) ||
     app.value.releases.find((r) => !r.isDeprecated) ||
     null
   );
 });
 
-const availableEditions = computed(() => {
-  if (!app.value) return [];
-  return Array.from(
-    new Set(app.value.releases.map((r) => r.edition || "Standard"))
-  );
-});
-
-const availableFormats = computed(() => {
-  if (!app.value) return [];
-  return Array.from(new Set(app.value.releases.map((r) => r.fileFormat)));
-});
-
 const allVersionGroups = computed<VersionGroup[]>(() => {
   if (!app.value) return [];
-  const filteredFiles = app.value.releases.filter((r) => {
-    if (selectedTab.value !== "all" && r.platform !== selectedTab.value) {
-      return false;
-    }
-    if (
-      selectedEdition.value !== "all" &&
-      (r.edition || "Standard") !== selectedEdition.value
-    ) {
-      return false;
-    }
-    if (selectedFormat.value !== "all" && r.fileFormat !== selectedFormat.value) {
-      return false;
-    }
-    return true;
-  });
-
   const map = new Map<string, VersionGroup>();
-  for (const rel of filteredFiles) {
-    const ver = rel.version || "1.0.0";
-    let grp = map.get(ver);
-    if (!grp) {
-      const sharedNotes = app.value.releaseNotes?.[ver] || rel.changelog || "";
-      grp = {
-        version: ver,
-        createdAt: rel.createdAt,
-        isLatest: false,
-        isPrerelease: rel.isPrerelease,
-        isDeprecated: false,
-        deprecationReason:
-          app.value.deprecationReasons?.[ver] || rel.deprecationReason || null,
-        notes: sharedNotes,
-        files: [],
+  for (const r of app.value.releases) {
+    const key = r.version || "0.0.0";
+    let g = map.get(key);
+    if (!g) {
+      g = {
+        version: key,
+        createdAt: r.createdAt,
+        changelog: r.changelog || "",
+        isLatest: Boolean(r.isLatest),
+        isPrerelease: Boolean(r.isPrerelease),
+        isDeprecated: Boolean(r.isDeprecated),
+        releases: [],
       };
-      map.set(ver, grp);
+      map.set(key, g);
     }
-    if (rel.isLatest) grp.isLatest = true;
-    if (rel.isPrerelease) grp.isPrerelease = true;
-    if (rel.createdAt > grp.createdAt) grp.createdAt = rel.createdAt;
-    if (!grp.notes && rel.changelog) grp.notes = rel.changelog;
-    if (!grp.deprecationReason && rel.deprecationReason) {
-      grp.deprecationReason = rel.deprecationReason;
-    }
-    grp.files.push(rel);
+    g.releases.push(r);
+    if (r.isLatest) g.isLatest = true;
+    if (r.isPrerelease) g.isPrerelease = true;
+    if (r.isDeprecated) g.isDeprecated = true;
+    if (!g.changelog && r.changelog) g.changelog = r.changelog;
+    if (r.createdAt > g.createdAt) g.createdAt = r.createdAt;
   }
 
-  const groups = Array.from(map.values()).map((g) => {
-    const allFilesDeprecated =
-      g.files.length > 0 && g.files.every((f) => f.isDeprecated);
-    const versionMarkedDeprecated = (app.value?.deprecatedVersions || []).some(
-      (rule) => versionMatchesDeprecationRule(g.version, rule)
-    );
-    const isDeprecated = allFilesDeprecated || versionMarkedDeprecated;
-    return {
-      ...g,
-      isDeprecated,
-      // Strictly enforce: ONLY newest stable non-deprecated release is Latest
-      isLatest: g.isLatest && !isDeprecated && !g.isPrerelease,
-    };
-  });
-
-  groups.sort((a, b) => {
+  return Array.from(map.values()).sort((a, b) => {
     if (a.isLatest !== b.isLatest) return a.isLatest ? -1 : 1;
-    const timeCmp = b.createdAt.localeCompare(a.createdAt);
-    if (timeCmp !== 0) return timeCmp;
-    return compareVersionsDesc(a.version, b.version);
+    const cmp = compareVersionsDesc(a.version, b.version);
+    if (cmp !== 0) return cmp;
+    return b.createdAt.localeCompare(a.createdAt);
   });
-
-  for (const g of groups) {
-    g.files.sort((a, b) => {
-      if (a.isDeprecated !== b.isDeprecated) return a.isDeprecated ? 1 : -1;
-      if (a.edition !== b.edition) {
-        if (a.edition === "Standard") return -1;
-        if (b.edition === "Standard") return 1;
-        return a.edition.localeCompare(b.edition);
-      }
-      if (a.fileFormat === "apk" && b.fileFormat !== "apk") return -1;
-      if (b.fileFormat === "apk" && a.fileFormat !== "apk") return 1;
-      return a.fileName.localeCompare(b.fileName);
-    });
-  }
-
-  return groups;
 });
+
+const allKnownVersions = computed(() =>
+  allVersionGroups.value.map((g) => g.version)
+);
 
 const channelCounts = computed(() => {
   let stable = 0;
@@ -430,967 +153,1389 @@ const channelCounts = computed(() => {
   };
 });
 
-const visibleGroups = computed(() => {
+const filteredGroups = computed<VersionGroup[]>(() => {
   const q = releaseSearch.value.trim().toLowerCase();
-  return allVersionGroups.value.filter((g) => {
-    if (selectedChannel.value === "stable" && (g.isPrerelease || g.isDeprecated)) {
-      return false;
-    }
-    if (selectedChannel.value === "prerelease" && !g.isPrerelease) {
-      return false;
-    }
-    if (selectedChannel.value === "deprecated" && !g.isDeprecated) {
-      return false;
-    }
-    if (q) {
-      const hay = [
-        g.version,
-        g.notes,
-        ...g.files.map((f) => `${f.fileName} ${f.edition} ${f.fileFormat}`),
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  return allVersionGroups.value
+    .map((g) => {
+      if (channelFilter.value === "stable" && (g.isPrerelease || g.isDeprecated)) {
+        return null;
+      }
+      if (channelFilter.value === "prerelease" && (!g.isPrerelease || g.isDeprecated)) {
+        return null;
+      }
+      if (channelFilter.value === "deprecated" && !g.isDeprecated) {
+        return null;
+      }
+
+      const matchingReleases = g.releases.filter((r) => {
+        if (selectedPlatform.value !== "all" && r.platform !== selectedPlatform.value) {
+          return false;
+        }
+        if (selectedEdition.value !== "all" && r.edition !== selectedEdition.value) {
+          return false;
+        }
+        if (q) {
+          const hay = `${g.version} ${r.fileName} ${r.edition} ${r.platform} ${r.arch}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (matchingReleases.length === 0) return null;
+      return { ...g, releases: matchingReleases };
+    })
+    .filter((x): x is VersionGroup => Boolean(x));
 });
 
-// Strictly ONE Latest release (expanded current layout)
 const latestGroup = computed<VersionGroup | null>(
-  () => visibleGroups.value.find((g) => g.isLatest) || null
+  () =>
+    filteredGroups.value.find(
+      (g) => g.isLatest && !g.isPrerelease && !g.isDeprecated
+    ) || null
 );
 
-// ALL older / previous / pre-release / deprecated versions in UAccordion
 const olderGroups = computed<VersionGroup[]>(() =>
-  visibleGroups.value.filter((g) => !g.isLatest)
+  filteredGroups.value.filter((g) => g.version !== latestGroup.value?.version)
 );
 
-const olderAccordionItems = computed<
-  Array<AccordionItem & { group: VersionGroup }>
->(() =>
+const olderAccordionItems = computed(() =>
   olderGroups.value.map((g) => ({
     value: g.version,
     label: `v${g.version}`,
-    icon: g.isDeprecated
-      ? "i-lucide-ban"
-      : g.isPrerelease
-        ? "i-lucide-flask-conical"
-        : "i-lucide-archive",
     group: g,
   }))
 );
 
 function expandAllOlder() {
-  openAccordions.value = olderGroups.value.map((g) => g.version);
+  openAccordionValues.value = olderGroups.value.map((g) => g.version);
 }
 
 function collapseAllOlder() {
-  openAccordions.value = [];
+  openAccordionValues.value = [];
 }
 
-function formatShortDate(iso: string) {
+function formatDate(iso: string) {
+  if (!iso) return "";
   try {
-    return new Date(iso).toLocaleDateString(undefined, {
+    return new Intl.DateTimeFormat("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
-    });
+    }).format(new Date(iso));
   } catch {
-    return "";
+    return iso.slice(0, 10);
   }
 }
+
+function buildDownloadUrl(release: ReleaseBuildDTO) {
+  if (!app.value) return "#";
+  return `/api/download?slug=${encodeURIComponent(app.value.slug)}&releaseId=${encodeURIComponent(release.id)}`;
+}
+
+async function handleShare() {
+  if (!app.value || !import.meta.client) return;
+  const shareUrl = window.location.href;
+  try {
+    if (navigator.share) {
+      await navigator.share({
+        title: `${app.value.name} — SSE APK`,
+        text: app.value.tagline || `Download ${app.value.name} on SSE APK`,
+        url: shareUrl,
+      });
+      return;
+    }
+    await navigator.clipboard.writeText(shareUrl);
+    toast.add({
+      title: "Link copied",
+      description: "App page link copied to clipboard.",
+      color: "success",
+      icon: "i-lucide-check",
+    });
+  } catch {
+    /* user cancelled */
+  }
+}
+
+async function handleSyncGitHub() {
+  if (!app.value) return;
+  syncing.value = true;
+  try {
+    await $fetch("/api/admin/sync", {
+      method: "POST",
+      body: { slug: app.value.slug },
+    });
+    await refresh();
+    toast.add({
+      title: "GitHub synced",
+      description: "Latest releases refreshed from GitHub.",
+      color: "success",
+      icon: "i-lucide-refresh-cw",
+    });
+  } catch (err: unknown) {
+    toast.add({
+      title: "Sync failed",
+      description: err instanceof Error ? err.message : "Could not sync GitHub.",
+      color: "error",
+      icon: "i-lucide-alert-circle",
+    });
+  } finally {
+    syncing.value = false;
+  }
+}
+
+async function saveDeprecatedRules() {
+  if (!app.value) return;
+  savingDeprecated.value = true;
+  try {
+    await $fetch("/api/admin/apps", {
+      method: "PATCH",
+      body: {
+        id: app.value.id,
+        deprecatedVersions: draftDeprecatedRules.value,
+      },
+    });
+    await refresh();
+    deprecateModalOpen.value = false;
+    toast.add({
+      title: "Deprecation rules updated",
+      description: `${draftDeprecatedRules.value.length} rule(s) active.`,
+      color: "success",
+      icon: "i-lucide-shield-ban",
+    });
+  } catch (err: unknown) {
+    toast.add({
+      title: "Update failed",
+      description: err instanceof Error ? err.message : "Could not save rules.",
+      color: "error",
+    });
+  } finally {
+    savingDeprecated.value = false;
+  }
+}
+
+const channelTabs = computed(() => [
+  { id: "all" as const, label: "All", count: channelCounts.value.all },
+  { id: "stable" as const, label: "Stable", count: channelCounts.value.stable },
+  {
+    id: "prerelease" as const,
+    label: "Pre-release",
+    count: channelCounts.value.prerelease,
+  },
+  {
+    id: "deprecated" as const,
+    label: "Deprecated",
+    count: channelCounts.value.deprecated,
+  },
+]);
 </script>
 
 <template>
-  <div class="space-y-6">
-    <!-- Loading -->
-    <div v-if="loading" class="space-y-4">
-      <USkeleton class="h-44 rounded-2xl" />
-      <USkeleton class="h-64 rounded-2xl" />
+  <!-- Loading -->
+  <div v-if="pending && !app" class="space-y-4">
+    <div class="h-44 animate-pulse rounded-2xl bg-elevated ring-1 ring-default" />
+    <div class="h-64 animate-pulse rounded-2xl bg-elevated ring-1 ring-default" />
+  </div>
+
+  <!-- Error / Not Found -->
+  <div v-else-if="error || !app" class="py-16 text-center">
+    <UIcon name="i-lucide-package-x" class="mx-auto size-12 text-muted/60" />
+    <h1 class="mt-3 text-xl font-bold text-highlighted">App not found</h1>
+    <p class="mt-1 text-sm text-muted">
+      {{ error?.message || "This app may have been removed or unpublished." }}
+    </p>
+    <UButton to="/" color="primary" class="mt-5" icon="i-lucide-arrow-left">
+      Back to Store
+    </UButton>
+  </div>
+
+  <!-- ======================================================================
+       MAIN APP PAGE (3 Authentic UI Styles, 100% Shared Logic & API)
+       ====================================================================== -->
+  <div v-else class="space-y-6">
+    <!-- Top Utility Bar: Back + Admin Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <NuxtLink
+        to="/"
+        class="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-highlighted transition-colors"
+      >
+        <UIcon name="i-lucide-arrow-left" class="size-4" />
+        <span>Store</span>
+        <span v-if="isLinear" class="opacity-40">/</span>
+        <span v-if="isLinear" class="font-mono text-highlighted">{{ app.slug }}</span>
+      </NuxtLink>
+
+      <div v-if="user?.isAdmin" class="flex flex-wrap items-center gap-1.5">
+        <UButton
+          v-if="app.githubSync?.enabled"
+          color="neutral"
+          variant="soft"
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          :loading="syncing"
+          @click="handleSyncGitHub"
+        >
+          Sync GitHub
+        </UButton>
+        <UButton
+          color="warning"
+          variant="soft"
+          size="xs"
+          icon="i-lucide-shield-ban"
+          @click="deprecateModalOpen = true"
+        >
+          Deprecated ({{ app.deprecatedVersions?.length || 0 }})
+        </UButton>
+        <UButton
+          :to="`/app/${app.slug}/edit`"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-pencil"
+        >
+          Edit
+        </UButton>
+      </div>
     </div>
 
-    <!-- Not Found -->
-    <UCard v-else-if="notFound || !app" class="mx-auto mt-10 max-w-md py-10 text-center">
-      <div class="flex flex-col items-center gap-3">
-        <UIcon name="i-lucide-package-x" class="size-10 text-warning" />
-        <h1 class="text-lg font-black text-highlighted">App Not Found</h1>
-        <p class="text-xs text-muted">
-          The app you are looking for does not exist or is unpublished.
-        </p>
-        <UButton to="/" color="primary" icon="i-lucide-arrow-left" label="Back to Store" />
-      </div>
-    </UCard>
-
-    <!-- Main App Detail -->
-    <template v-else>
-      <!-- Breadcrumb + Admin Actions -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <UButton
-          to="/"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          icon="i-lucide-arrow-left"
-          label="Back to Store"
-        />
-        <div v-if="user?.isAdmin" class="flex flex-wrap items-center gap-2">
-          <UButton
-            v-if="app.githubSync?.enabled"
-            size="xs"
-            color="info"
-            variant="soft"
-            icon="i-lucide-refresh-cw"
-            :loading="syncing"
-            label="Sync GitHub Now"
-            @click="handleForceSync"
-          />
-          <UButton
-            :to="`/app/${encodeURIComponent(app.slug)}/edit`"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-pencil"
-            label="Edit App"
-          />
-        </div>
-      </div>
-
-      <!-- Hero Card -->
-      <UCard :ui="{ body: 'p-5 sm:p-7' }">
-        <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div class="flex items-start gap-4">
+    <!-- ====================================================================
+         LAYOUT A: LINEAR PRECISION — 2-Column Sticky Sidebar + Timeline
+         ==================================================================== -->
+    <div
+      v-if="isLinear"
+      class="grid gap-6 lg:grid-cols-12 lg:items-start"
+    >
+      <!-- Left Sticky Summary Sidebar -->
+      <aside class="space-y-4 lg:col-span-4 lg:sticky lg:top-20">
+        <div class="rounded-xl border border-default bg-elevated p-5">
+          <div class="flex items-center gap-3.5">
             <AppIconBadge
               :name="app.name"
-              :accent="app.accent"
-              :icon="app.icon"
+              :icon-url="app.iconUrl"
               :icon-svg="app.iconSvg"
+              :accent-color="app.accentColor"
               size="lg"
             />
-            <div class="min-w-0 space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <h1 class="text-2xl font-black tracking-tight text-highlighted sm:text-3xl">
-                  {{ app.name }}
-                </h1>
-                <UBadge color="neutral" variant="soft" :label="app.category" />
-                <UBadge
-                  v-if="app.featured"
-                  color="warning"
-                  variant="subtle"
-                  icon="i-lucide-star"
-                  label="Featured"
-                />
-                <UBadge
-                  v-if="app.githubSync?.enabled"
-                  color="info"
-                  variant="subtle"
-                  icon="i-lucide-refresh-cw"
-                  label="GitHub Live Sync"
-                />
-              </div>
-
-              <p class="max-w-2xl text-sm leading-relaxed text-muted">
-                {{ app.tagline }}
-              </p>
-
-              <div class="flex flex-wrap items-center gap-3 text-xs text-muted">
-                <span class="inline-flex items-center gap-1 font-semibold">
-                  <UIcon name="i-lucide-download" class="size-3.5 text-primary" />
-                  {{ app.totalDownloads.toLocaleString() }} downloads
-                </span>
+            <div class="min-w-0">
+              <h1 class="truncate text-xl font-bold tracking-tight text-highlighted">
+                {{ app.name }}
+              </h1>
+              <div class="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-muted">
+                <span>{{ primaryDownload ? `v${primaryDownload.version}` : "No builds" }}</span>
                 <span>·</span>
-                <span>{{ allVersionGroups.length }} release(s)</span>
-                <template v-if="app.websiteUrl">
-                  <span>·</span>
-                  <a
-                    :href="app.websiteUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                  >
-                    Website
-                    <UIcon name="i-lucide-external-link" class="size-3" />
-                  </a>
-                </template>
-                <template v-if="app.githubUrl">
-                  <span>·</span>
-                  <a
-                    :href="app.githubUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1 font-semibold text-highlighted hover:underline"
-                  >
-                    GitHub
-                    <UIcon name="i-lucide-external-link" class="size-3" />
-                  </a>
-                </template>
+                <span>{{ app.category || "SSE App" }}</span>
               </div>
             </div>
           </div>
 
-          <!-- Primary CTA -->
-          <div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-end">
-            <UButton
-              v-if="primaryBuild"
-              color="primary"
-              size="lg"
-              icon="i-lucide-download"
-              class="font-extrabold shadow-md shadow-primary/20"
-              @click="startDownload(primaryBuild)"
+          <p
+            v-if="app.tagline || app.description"
+            class="mt-3.5 text-xs leading-relaxed text-muted"
+          >
+            {{ app.tagline || app.description }}
+          </p>
+
+          <!-- High-Contrast Monochrome Primary CTA -->
+          <div class="mt-4 space-y-2">
+            <a
+              v-if="primaryDownload"
+              :href="buildDownloadUrl(primaryDownload)"
+              class="flex w-full items-center justify-center gap-2 rounded-lg bg-highlighted px-4 py-2.5 text-xs font-semibold text-inverted transition-opacity hover:opacity-90"
             >
-              Download
-              {{ primaryBuild.isLatest ? "Latest" : primaryBuild.isPrerelease ? "Pre-release" : "Build" }}
-              · v{{ primaryBuild.version }}
-              ({{ formatExtLabel(primaryBuild.fileFormat) }})
+              <UIcon name="i-lucide-download" class="size-4" />
+              <span>
+                Download v{{ primaryDownload.version }} ({{ formatExtLabel(primaryDownload.fileFormat) }})
+              </span>
+            </a>
+            <div
+              v-else
+              class="flex w-full items-center justify-center gap-2 rounded-lg border border-default bg-muted/60 px-4 py-2.5 text-xs font-medium text-muted"
+            >
+              <UIcon name="i-lucide-ban" class="size-4" />
+              No active builds available
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <UButton
+                v-if="primaryDownload"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-qr-code"
+                block
+                @click="qrRelease = primaryDownload"
+              >
+                QR
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-share-2"
+                block
+                @click="handleShare"
+              >
+                Share
+              </UButton>
+              <UButton
+                v-if="app.repoUrl"
+                :to="app.repoUrl"
+                target="_blank"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-github"
+                block
+              >
+                Source
+              </UButton>
+            </div>
+          </div>
+
+          <!-- Monospace Technical Metadata Table -->
+          <dl class="mt-5 divide-y divide-default border-t border-default pt-1 text-xs">
+            <div class="flex items-center justify-between py-2">
+              <dt class="text-muted">Downloads</dt>
+              <dd class="font-mono font-medium text-highlighted">{{ app.totalDownloads }}</dd>
+            </div>
+            <div class="flex items-center justify-between py-2">
+              <dt class="text-muted">Versions</dt>
+              <dd class="font-mono font-medium text-highlighted">{{ allVersionGroups.length }}</dd>
+            </div>
+            <div class="flex items-center justify-between py-2">
+              <dt class="text-muted">Platforms</dt>
+              <dd class="flex items-center gap-1.5">
+                <PlatformIcon
+                  v-for="p in availablePlatforms"
+                  :key="p"
+                  :platform="p"
+                  class="size-3.5 text-highlighted"
+                />
+              </dd>
+            </div>
+            <div v-if="app.githubSync?.enabled" class="flex items-center justify-between py-2">
+              <dt class="text-muted">Sync</dt>
+              <dd class="inline-flex items-center gap-1.5 font-mono text-emerald-500">
+                <span class="size-1.5 rounded-full bg-emerald-500" />
+                Live GitHub
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </aside>
+
+      <!-- Right Column: Underline Tabs + Latest Stable + Accordion Timeline -->
+      <div class="space-y-5 lg:col-span-8 min-w-0">
+        <!-- Underline Channel Tabs + Search -->
+        <div class="flex flex-col gap-3 border-b border-default pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <button
+              v-for="tab in channelTabs"
+              :key="tab.id"
+              type="button"
+              class="shrink-0 flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors"
+              :class="
+                channelFilter === tab.id
+                  ? 'bg-muted text-highlighted'
+                  : 'text-muted hover:text-highlighted'
+              "
+              @click="channelFilter = tab.id"
+            >
+              <span>{{ tab.label }}</span>
+              <span class="font-mono text-[10px] opacity-65">{{ tab.count }}</span>
+            </button>
+          </div>
+
+          <UInput
+            v-model="releaseSearch"
+            icon="i-lucide-search"
+            placeholder="Filter versions..."
+            size="sm"
+            class="w-full sm:w-52"
+          />
+        </div>
+
+        <!-- Platform / Edition Filter Row -->
+        <div
+          v-if="availablePlatforms.length > 1 || availableEditions.length > 1"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <div v-if="availablePlatforms.length > 1" class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <UButton
+              size="xs"
+              :color="selectedPlatform === 'all' ? 'neutral' : 'neutral'"
+              :variant="selectedPlatform === 'all' ? 'solid' : 'ghost'"
+              @click="selectedPlatform = 'all'"
+            >
+              All OS
             </UButton>
             <UButton
-              v-else
+              v-for="p in availablePlatforms"
+              :key="p"
+              size="xs"
               color="neutral"
-              variant="subtle"
-              size="lg"
-              icon="i-lucide-ban"
-              label="No Active Downloadable Build"
-              disabled
-            />
-
-            <div class="flex items-center gap-2">
-              <UButton
-                v-if="primaryBuild"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                icon="i-lucide-qr-code"
-                label="QR Code"
-                @click="openQr(primaryBuild)"
-              />
-              <UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                icon="i-lucide-share-2"
-                label="Share"
-                @click="copyShareLink()"
-              />
-            </div>
+              :variant="selectedPlatform === p ? 'solid' : 'ghost'"
+              @click="selectedPlatform = p"
+            >
+              {{ PLATFORM_MAP[p]?.shortLabel || p }}
+            </UButton>
           </div>
-        </div>
-      </UCard>
 
-      <!-- Screenshots -->
-      <div
-        v-if="app.screenshots && app.screenshots.length > 0"
-        class="flex gap-3 overflow-x-auto pb-1"
-      >
-        <img
-          v-for="(shot, i) in app.screenshots"
-          :key="shot"
-          :src="shot"
-          :alt="`${app.name} screenshot ${i + 1}`"
-          class="h-52 w-auto shrink-0 rounded-2xl border border-default object-cover shadow-sm"
-        />
-      </div>
-
-      <!-- Description -->
-      <UCard v-if="app.description" :ui="{ body: 'p-5 sm:p-6' }">
-        <div class="mb-3 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-muted">
-          <UIcon name="i-lucide-file-text" class="size-4 text-primary" />
-          <span>About {{ app.name }}</span>
-        </div>
-        <MarkdownViewer :content="app.description" />
-      </UCard>
-
-      <!-- Releases Filter & Admin Deprecation Manager -->
-      <UCard :ui="{ body: 'space-y-4 p-4 sm:p-5' }">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2">
-            <UIcon name="i-lucide-layers" class="size-5 text-primary" />
-            <h2 class="text-lg font-black tracking-tight text-highlighted">
-              Releases &amp; Downloads
-            </h2>
-            <UBadge
+          <div v-if="availableEditions.length > 1" class="flex items-center gap-1">
+            <UButton
+              size="xs"
               color="neutral"
-              variant="soft"
-              :label="`${allVersionGroups.length} versions`"
-            />
-          </div>
-
-          <div class="w-full sm:w-64">
-            <UInput
-              v-model="releaseSearch"
-              icon="i-lucide-search"
-              size="sm"
-              placeholder="Search versions or filenames..."
-            />
-          </div>
-        </div>
-
-        <!-- Platform Filter -->
-        <div class="flex flex-wrap items-center gap-1.5">
-          <UButton
-            size="xs"
-            :color="selectedTab === 'all' ? 'primary' : 'neutral'"
-            :variant="selectedTab === 'all' ? 'soft' : 'outline'"
-            label="All Platforms"
-            @click="selectedTab = 'all'"
-          />
-          <UButton
-            v-for="plat in app.availablePlatforms"
-            :key="plat"
-            size="xs"
-            :color="selectedTab === plat ? 'primary' : 'neutral'"
-            :variant="selectedTab === plat ? 'soft' : 'outline'"
-            @click="selectedTab = plat"
-          >
-            <PlatformIcon :platform="plat" class="size-3.5" />
-            <span>{{ PLATFORM_MAP[plat].label }}</span>
-          </UButton>
-        </div>
-
-        <!-- Release Channel Filter + Edition + Format -->
-        <div class="flex flex-wrap items-center gap-4 border-t border-muted pt-3.5">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Channel:
-            </span>
-            <UButton
-              size="xs"
-              :color="selectedChannel === 'all' ? 'primary' : 'neutral'"
-              :variant="selectedChannel === 'all' ? 'soft' : 'outline'"
-              :label="`All (${channelCounts.all})`"
-              @click="selectedChannel = 'all'"
-            />
-            <UButton
-              size="xs"
-              :color="selectedChannel === 'stable' ? 'primary' : 'neutral'"
-              :variant="selectedChannel === 'stable' ? 'soft' : 'outline'"
-              icon="i-lucide-check-circle-2"
-              :label="`Stable (${channelCounts.stable})`"
-              @click="selectedChannel = 'stable'"
-            />
-            <UButton
-              size="xs"
-              :color="selectedChannel === 'prerelease' ? 'warning' : 'neutral'"
-              :variant="selectedChannel === 'prerelease' ? 'soft' : 'outline'"
-              icon="i-lucide-flask-conical"
-              :label="`Pre-releases (${channelCounts.prerelease})`"
-              @click="selectedChannel = 'prerelease'"
-            />
-            <UButton
-              v-if="channelCounts.deprecated > 0"
-              size="xs"
-              :color="selectedChannel === 'deprecated' ? 'error' : 'neutral'"
-              :variant="selectedChannel === 'deprecated' ? 'soft' : 'outline'"
-              icon="i-lucide-ban"
-              :label="`Deprecated (${channelCounts.deprecated})`"
-              @click="selectedChannel = 'deprecated'"
-            />
-          </div>
-
-          <div
-            v-if="availableEditions.length > 1"
-            class="flex flex-wrap items-center gap-1.5"
-          >
-            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Edition:
-            </span>
-            <UButton
-              size="xs"
-              :color="selectedEdition === 'all' ? 'info' : 'neutral'"
-              :variant="selectedEdition === 'all' ? 'soft' : 'outline'"
-              label="All"
+              :variant="selectedEdition === 'all' ? 'soft' : 'ghost'"
               @click="selectedEdition = 'all'"
-            />
+            >
+              All Editions
+            </UButton>
             <UButton
               v-for="ed in availableEditions"
               :key="ed"
               size="xs"
-              :color="selectedEdition === ed ? 'info' : 'neutral'"
-              :variant="selectedEdition === ed ? 'soft' : 'outline'"
-              :label="ed"
+              color="neutral"
+              :variant="selectedEdition === ed ? 'soft' : 'ghost'"
               @click="selectedEdition = ed"
-            />
-          </div>
-
-          <div
-            v-if="availableFormats.length > 1"
-            class="flex flex-wrap items-center gap-1.5"
-          >
-            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">
-              Format:
-            </span>
-            <UButton
-              size="xs"
-              :color="selectedFormat === 'all' ? 'primary' : 'neutral'"
-              :variant="selectedFormat === 'all' ? 'soft' : 'outline'"
-              label="All"
-              @click="selectedFormat = 'all'"
-            />
-            <UButton
-              v-for="fmt in availableFormats"
-              :key="fmt"
-              size="xs"
-              :color="selectedFormat === fmt ? 'primary' : 'neutral'"
-              :variant="selectedFormat === fmt ? 'soft' : 'outline'"
-              :label="formatExtLabel(fmt)"
-              @click="selectedFormat = fmt"
-            />
-          </div>
-        </div>
-
-        <!-- Admin Wildcard Deprecation Manager (v1.x / v1.1.x Combobox + Checkboxes) -->
-        <div v-if="user?.isAdmin" class="border-t border-muted pt-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <UButton
-              size="xs"
-              :color="showDepManager ? 'error' : 'neutral'"
-              :variant="showDepManager ? 'soft' : 'outline'"
-              icon="i-lucide-ban"
-              :trailing-icon="
-                showDepManager ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'
-              "
-              :label="`Manage Deprecated Versions (v1.x / v1.1.x)${
-                (app.deprecatedVersions || []).length > 0
-                  ? ` · ${app.deprecatedVersions.length} rule(s)`
-                  : ''
-              }`"
-              @click="showDepManager = !showDepManager"
-            />
-            <span
-              v-if="mutatingDepKey === 'rules-bulk'"
-              class="inline-flex items-center gap-1.5 text-xs text-muted"
             >
-              <UIcon name="i-lucide-loader-2" class="size-3.5 animate-spin" />
-              Saving rules...
-            </span>
-          </div>
-
-          <div
-            v-if="showDepManager"
-            class="mt-3 rounded-2xl border border-error/30 bg-error/5 p-4"
-          >
-            <DeprecationRulePicker
-              compact
-              :available-versions="allVersionGroups.map((g) => g.version)"
-              :model-value="app.deprecatedVersions || []"
-              :disabled="mutatingDepKey !== null"
-              @update:model-value="(rules) => void handleSaveDeprecationRules(rules)"
-            />
+              {{ ed }}
+            </UButton>
           </div>
         </div>
-      </UCard>
 
-      <!-- ==================== LATEST RELEASE (EXPANDED CURRENT TYPE) ==================== -->
-      <UCard
-        v-if="latestGroup"
-        class="ring-2 ring-primary/50"
-        :ui="{ body: 'space-y-4 p-5 sm:p-6' }"
-      >
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <UBadge
-                color="primary"
-                variant="solid"
-                icon="i-lucide-sparkles"
-                label="Latest Release"
-              />
-              <span class="font-mono text-xl font-black text-highlighted">
+        <!-- Latest Stable Card (Top Emerald Hairline Highlight) -->
+        <section
+          v-if="latestGroup"
+          class="overflow-hidden rounded-xl border border-default border-t-2 border-t-emerald-500 bg-elevated"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-4 py-3">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-sm font-bold text-highlighted">
                 v{{ latestGroup.version }}
               </span>
-              <span class="text-xs text-muted">
-                · {{ formatShortDate(latestGroup.createdAt) }}
-              </span>
+              <UBadge color="success" variant="soft" size="xs">Latest Stable</UBadge>
             </div>
-            <p class="text-xs text-muted">
-              Recommended stable build · {{ latestGroup.files.length }} file(s)
-            </p>
+            <span class="font-mono text-[11px] text-muted">
+              {{ formatDate(latestGroup.createdAt) }}
+            </span>
           </div>
 
-          <div class="flex flex-wrap items-center gap-1.5">
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-link"
-              label="Copy Link"
-              @click="copyShareLink(latestGroup.version)"
+          <div class="space-y-4 p-4">
+            <MarkdownViewer
+              v-if="latestGroup.changelog"
+              :content="latestGroup.changelog"
             />
-            <UButton
-              v-if="user?.isAdmin"
-              size="xs"
-              color="error"
-              variant="soft"
-              icon="i-lucide-ban"
-              :loading="mutatingDepKey === `version:${latestGroup.version}`"
-              label="Deprecate Version"
-              @click="
-                handleToggleDeprecated({
-                  type: 'version',
-                  target: latestGroup.version,
-                  currentlyDeprecated: false,
-                  label: `v${latestGroup.version}`,
-                })
-              "
-            />
-          </div>
-        </div>
 
-        <!-- Files inside Latest Release -->
-        <div class="space-y-2.5">
-          <div
-            v-for="rel in latestGroup.files"
-            :key="rel.id"
-            :class="[
-              'rounded-xl border p-3.5 transition',
-              rel.isDeprecated
-                ? 'border-error/35 bg-error/5'
-                : 'border-default bg-muted/35 hover:border-primary/40',
-            ]"
-          >
-            <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div class="min-w-0 space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <PlatformIcon :platform="rel.platform" class="size-4 text-primary" />
-                  <span
-                    :class="[
-                      'truncate font-mono text-xs font-bold text-highlighted sm:text-sm',
-                      rel.isDeprecated ? 'line-through opacity-65' : '',
-                    ]"
+            <div class="divide-y divide-default rounded-lg border border-default bg-default/50">
+              <div
+                v-for="rel in latestGroup.releases"
+                :key="rel.id"
+                class="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <PlatformIcon :platform="rel.platform" class="size-4 shrink-0 text-primary" />
+                    <span class="truncate font-mono text-xs font-medium text-highlighted">
+                      {{ rel.fileName }}
+                    </span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
+                    <span>{{ rel.fileSizeLabel }}</span>
+                    <span>·</span>
+                    <span>{{ rel.arch }}</span>
+                    <span v-if="rel.edition && rel.edition !== 'Standard'">· {{ rel.edition }}</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-qr-code"
+                    @click="qrRelease = rel"
+                  />
+                  <UButton
+                    :to="buildDownloadUrl(rel)"
+                    external
+                    color="neutral"
+                    variant="solid"
+                    size="xs"
+                    icon="i-lucide-download"
                   >
-                    {{ rel.fileName }}
+                    Download
+                  </UButton>
+                </div>
+              </div>
+            </div>
+
+            <ChecksumVerifier
+              v-for="rel in latestGroup.releases.filter((r) => r.sha256)"
+              :key="`chk-${rel.id}`"
+              :expected-sha256="rel.sha256"
+              :file-name="rel.fileName"
+            />
+          </div>
+        </section>
+
+        <!-- Older / Previous / Pre-release / Deprecated Accordion -->
+        <section v-if="olderGroups.length > 0" class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
+              Release History ({{ olderGroups.length }})
+            </h2>
+            <div class="flex items-center gap-1">
+              <UButton size="xs" color="neutral" variant="ghost" @click="expandAllOlder">
+                Expand all
+              </UButton>
+              <UButton size="xs" color="neutral" variant="ghost" @click="collapseAllOlder">
+                Collapse
+              </UButton>
+            </div>
+          </div>
+
+          <UAccordion
+            v-model="openAccordionValues"
+            type="multiple"
+            :items="olderAccordionItems"
+            :ui="{
+              root: 'space-y-2',
+              item: 'rounded-xl border border-default bg-elevated px-4 overflow-hidden',
+              trigger: 'py-3 text-left',
+              content: 'pb-4',
+            }"
+          >
+            <template #default="{ item }">
+              <div class="flex flex-1 items-center justify-between gap-2 pr-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                  <span class="font-mono text-xs font-semibold text-highlighted">
+                    v{{ item.group.version }}
                   </span>
                   <UBadge
-                    v-if="rel.edition !== 'Standard'"
-                    color="info"
-                    variant="subtle"
-                    size="xs"
-                    :label="rel.edition"
-                  />
-                  <UBadge
-                    color="primary"
+                    v-if="item.group.isDeprecated"
+                    color="error"
                     variant="soft"
                     size="xs"
-                    :label="formatExtLabel(rel.fileFormat)"
-                  />
+                    icon="i-lucide-lock"
+                  >
+                    Deprecated
+                  </UBadge>
                   <UBadge
-                    v-if="rel.isDeprecated"
-                    color="error"
-                    variant="subtle"
+                    v-else-if="item.group.isPrerelease"
+                    color="warning"
+                    variant="soft"
                     size="xs"
-                    icon="i-lucide-ban"
-                    label="Deprecated"
-                  />
+                  >
+                    Pre-release
+                  </UBadge>
+                  <UBadge v-else color="neutral" variant="soft" size="xs">
+                    Stable
+                  </UBadge>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                  <span>{{ PLATFORM_MAP[rel.platform].label }}</span>
-                  <span>·</span>
-                  <span>{{ rel.arch }}</span>
-                  <span>·</span>
-                  <span>{{ rel.fileSize }}</span>
-                  <span>·</span>
-                  <span>{{ rel.downloadCount }} downloads</span>
-                </div>
+                <span class="shrink-0 font-mono text-[11px] text-muted">
+                  {{ formatDate(item.group.createdAt) }}
+                </span>
               </div>
+            </template>
 
-              <div class="flex flex-wrap items-center gap-1.5">
-                <UButton
-                  v-if="rel.sha256"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-shield-check"
-                  label="SHA-256"
-                  @click="
-                    expandedChecksumId =
-                      expandedChecksumId === rel.id ? null : rel.id
-                  "
-                />
-                <UButton
-                  v-if="!rel.isDeprecated"
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-qr-code"
-                  aria-label="QR Code"
-                  @click="openQr(rel)"
-                />
-                <UButton
-                  v-if="user?.isAdmin"
-                  size="xs"
-                  :color="rel.isDeprecated ? 'success' : 'error'"
-                  variant="ghost"
-                  :icon="rel.isDeprecated ? 'i-lucide-rotate-ccw' : 'i-lucide-ban'"
-                  :loading="mutatingDepKey === `file:${rel.id}`"
-                  :label="rel.isDeprecated ? 'Restore' : 'Deprecate'"
-                  @click="
-                    handleToggleDeprecated({
-                      type: 'file',
-                      target: rel.id,
-                      currentlyDeprecated: rel.isDeprecated,
-                      label: rel.fileName,
-                    })
-                  "
-                />
-                <UButton
-                  v-if="!rel.isDeprecated"
-                  size="sm"
-                  color="primary"
-                  icon="i-lucide-download"
-                  label="Download"
-                  @click="startDownload(rel)"
-                />
-                <UButton
-                  v-else
-                  size="sm"
+            <template #content="{ item }">
+              <div class="space-y-3 border-t border-default pt-3">
+                <UAlert
+                  v-if="item.group.isDeprecated"
                   color="error"
-                  variant="subtle"
-                  icon="i-lucide-ban"
-                  label="Deprecated · Blocked"
-                  disabled
+                  variant="soft"
+                  icon="i-lucide-shield-ban"
+                  title="Deprecated build — downloads blocked"
+                  description="This version is marked deprecated by the maintainer and cannot be downloaded."
                 />
-              </div>
-            </div>
 
-            <div v-if="rel.sha256 && expandedChecksumId === rel.id" class="mt-3 space-y-2">
-              <div class="flex items-center justify-between gap-2 rounded-lg border border-default bg-elevated px-3 py-1.5 font-mono text-[11px]">
-                <span class="truncate text-muted">{{ rel.sha256 }}</span>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-copy"
-                  label="Copy"
-                  @click="copySha(rel.sha256)"
+                <MarkdownViewer
+                  v-if="item.group.changelog"
+                  :content="item.group.changelog"
                 />
-              </div>
-              <ChecksumVerifier
-                :expected-sha256="rel.sha256"
-                :file-name="rel.fileName"
-              />
-            </div>
-          </div>
-        </div>
 
-        <!-- Release Notes -->
+                <div class="divide-y divide-default rounded-lg border border-default bg-default/40">
+                  <div
+                    v-for="rel in item.group.releases"
+                    :key="rel.id"
+                    class="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <PlatformIcon :platform="rel.platform" class="size-3.5 shrink-0 text-muted" />
+                        <span
+                          class="truncate font-mono text-xs"
+                          :class="rel.isDeprecated ? 'line-through text-muted' : 'text-highlighted'"
+                        >
+                          {{ rel.fileName }}
+                        </span>
+                      </div>
+                      <div class="mt-0.5 font-mono text-[11px] text-muted">
+                        {{ rel.fileSizeLabel }} · {{ rel.arch }}
+                      </div>
+                    </div>
+
+                    <div v-if="rel.isDeprecated" class="shrink-0">
+                      <UBadge color="error" variant="outline" size="xs" icon="i-lucide-lock">
+                        Blocked
+                      </UBadge>
+                    </div>
+                    <div v-else class="flex items-center gap-1.5 shrink-0">
+                      <UButton
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        icon="i-lucide-qr-code"
+                        @click="qrRelease = rel"
+                      />
+                      <UButton
+                        :to="buildDownloadUrl(rel)"
+                        external
+                        color="neutral"
+                        variant="soft"
+                        size="xs"
+                        icon="i-lucide-download"
+                      >
+                        Download
+                      </UButton>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </UAccordion>
+        </section>
+
         <div
-          v-if="latestGroup.notes"
-          class="rounded-xl border border-muted bg-muted/30 p-4"
+          v-if="!latestGroup && olderGroups.length === 0"
+          class="rounded-xl border border-dashed border-default p-10 text-center text-xs text-muted"
         >
-          <div class="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">
-            Release Notes · v{{ latestGroup.version }}
-          </div>
-          <MarkdownViewer :content="latestGroup.notes" />
+          No releases match your current filters.
         </div>
-      </UCard>
+      </div>
+    </div>
 
-      <!-- ==================== OLDER / PREVIOUS / PRE-RELEASE / DEPRECATED ACCORDION ==================== -->
-      <section v-if="olderGroups.length > 0" class="space-y-3">
+    <!-- ====================================================================
+         LAYOUT B: EXPRESSIVE AURORA — Ambient Hero Banner + Soft Cards
+         ==================================================================== -->
+    <div v-else-if="isExpressive" class="space-y-6">
+      <!-- Ambient Icon-Tinted Hero Banner -->
+      <section class="relative overflow-hidden rounded-3xl border border-default bg-elevated p-5 sm:p-7">
+        <div
+          class="pointer-events-none absolute inset-x-0 top-0 h-36 opacity-25 dark:opacity-35"
+          :style="{
+            background: `radial-gradient(90% 120% at 15% 0%, ${app.accentColor || '#8b5cf6'}, transparent 75%)`,
+          }"
+        />
+
+        <div class="relative space-y-5">
+          <div class="flex items-center gap-4">
+            <AppIconBadge
+              :name="app.name"
+              :icon-url="app.iconUrl"
+              :icon-svg="app.iconSvg"
+              :accent-color="app.accentColor"
+              size="xl"
+            />
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-2xl font-extrabold tracking-tight text-highlighted sm:text-3xl">
+                  {{ app.name }}
+                </h1>
+                <UBadge
+                  v-if="app.githubSync?.enabled"
+                  color="primary"
+                  variant="soft"
+                  size="xs"
+                  icon="i-lucide-badge-check"
+                >
+                  Verified Sync
+                </UBadge>
+              </div>
+              <p class="mt-1 text-sm text-muted">
+                {{ app.tagline || app.category || "Official SSE App" }}
+              </p>
+              <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span class="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2.5 py-0.5 font-medium">
+                  <UIcon name="i-lucide-download" class="size-3" />
+                  {{ app.totalDownloads }} downloads
+                </span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2.5 py-0.5 font-medium">
+                  <UIcon name="i-lucide-layers" class="size-3" />
+                  {{ allVersionGroups.length }} versions
+                </span>
+                <a
+                  v-if="app.repoUrl"
+                  :href="app.repoUrl"
+                  target="_blank"
+                  class="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2.5 py-0.5 font-medium hover:text-highlighted"
+                >
+                  <UIcon name="i-lucide-github" class="size-3" />
+                  GitHub
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Single-Row Thumb-Friendly Download + QR + Share -->
+          <div class="flex items-center gap-2">
+            <a
+              v-if="primaryDownload"
+              :href="buildDownloadUrl(primaryDownload)"
+              class="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-violet-600/25 transition-transform active:scale-[0.99] hover:bg-violet-500 sm:flex-none"
+            >
+              <UIcon name="i-lucide-download" class="size-4.5" />
+              <span class="truncate">
+                Download Latest · v{{ primaryDownload.version }}
+              </span>
+            </a>
+            <div
+              v-else
+              class="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-muted px-5 py-3 text-sm font-semibold text-muted sm:flex-none"
+            >
+              <UIcon name="i-lucide-ban" class="size-4" />
+              Unavailable
+            </div>
+
+            <button
+              v-if="primaryDownload"
+              type="button"
+              aria-label="Show QR Code"
+              class="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-default bg-default/70 text-highlighted hover:bg-muted transition-colors"
+              @click="qrRelease = primaryDownload"
+            >
+              <UIcon name="i-lucide-qr-code" class="size-5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Share App"
+              class="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-default bg-default/70 text-highlighted hover:bg-muted transition-colors"
+              @click="handleShare"
+            >
+              <UIcon name="i-lucide-share-2" class="size-5" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pill Channel Tabs + Search -->
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button
+            v-for="tab in channelTabs"
+            :key="tab.id"
+            type="button"
+            class="shrink-0 flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all"
+            :class="
+              channelFilter === tab.id
+                ? 'bg-violet-600 text-white shadow-sm dark:bg-violet-500'
+                : 'bg-elevated text-muted ring-1 ring-default hover:text-highlighted'
+            "
+            @click="channelFilter = tab.id"
+          >
+            <span>{{ tab.label }}</span>
+            <span class="opacity-75">{{ tab.count }}</span>
+          </button>
+        </div>
+
+        <UInput
+          v-model="releaseSearch"
+          icon="i-lucide-search"
+          placeholder="Search versions or files..."
+          size="md"
+          class="w-full sm:w-64"
+          :ui="{ base: 'rounded-full' }"
+        />
+      </div>
+
+      <!-- Expressive Highlighted Latest Release Card -->
+      <section
+        v-if="latestGroup"
+        class="rounded-3xl border border-violet-500/30 bg-violet-500/[0.04] p-5 dark:bg-violet-500/[0.08]"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <UIcon name="i-lucide-archive" class="size-4 text-muted" />
-            <h3 class="text-sm font-extrabold uppercase tracking-wider text-muted">
-              Previous, Pre-release &amp; Older Versions ({{ olderGroups.length }})
-            </h3>
+            <span class="inline-flex size-6 items-center justify-center rounded-full bg-violet-600 text-white">
+              <UIcon name="i-lucide-check" class="size-3.5" />
+            </span>
+            <h2 class="text-base font-bold text-highlighted">
+              Latest Release · v{{ latestGroup.version }}
+            </h2>
           </div>
-          <div class="flex items-center gap-1.5">
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              label="Expand All"
-              @click="expandAllOlder"
-            />
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              label="Collapse All"
-              @click="collapseAllOlder"
-            />
+          <span class="text-xs text-muted">{{ formatDate(latestGroup.createdAt) }}</span>
+        </div>
+
+        <div class="mt-4 space-y-4">
+          <MarkdownViewer
+            v-if="latestGroup.changelog"
+            :content="latestGroup.changelog"
+          />
+
+          <div class="grid gap-2.5 sm:grid-cols-2">
+            <div
+              v-for="rel in latestGroup.releases"
+              :key="rel.id"
+              class="flex items-center justify-between gap-3 rounded-2xl border border-default bg-elevated p-3.5"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <PlatformIcon :platform="rel.platform" class="size-4 shrink-0 text-violet-500" />
+                  <span class="truncate text-xs font-semibold text-highlighted">
+                    {{ rel.fileName }}
+                  </span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-muted">
+                  {{ rel.fileSizeLabel }} · {{ rel.arch }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-qr-code"
+                  @click="qrRelease = rel"
+                />
+                <UButton
+                  :to="buildDownloadUrl(rel)"
+                  external
+                  color="primary"
+                  size="xs"
+                  icon="i-lucide-download"
+                  class="rounded-full"
+                >
+                  Get
+                </UButton>
+              </div>
+            </div>
+          </div>
+
+          <ChecksumVerifier
+            v-for="rel in latestGroup.releases.filter((r) => r.sha256)"
+            :key="`exp-chk-${rel.id}`"
+            :expected-sha256="rel.sha256"
+            :file-name="rel.fileName"
+          />
+        </div>
+      </section>
+
+      <!-- Previous Versions Accordion -->
+      <section v-if="olderGroups.length > 0" class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-highlighted">
+            Previous Versions ({{ olderGroups.length }})
+          </h2>
+          <div class="flex items-center gap-1">
+            <UButton size="xs" color="neutral" variant="ghost" @click="expandAllOlder">
+              Expand all
+            </UButton>
+            <UButton size="xs" color="neutral" variant="ghost" @click="collapseAllOlder">
+              Collapse
+            </UButton>
           </div>
         </div>
 
         <UAccordion
-          v-model="openAccordions"
+          v-model="openAccordionValues"
           type="multiple"
           :items="olderAccordionItems"
           :ui="{
             root: 'space-y-2.5',
-            item: 'overflow-hidden rounded-2xl border border-default bg-elevated px-4',
-            trigger: 'py-3.5 cursor-pointer',
+            item: 'rounded-2xl border border-default bg-elevated px-4 overflow-hidden',
+            trigger: 'py-3.5 text-left',
             content: 'pb-4',
           }"
         >
           <template #default="{ item }">
-            <div class="flex flex-1 flex-wrap items-center justify-between gap-2 pr-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <span
-                  :class="[
-                    'font-mono text-sm font-black',
-                    item.group.isDeprecated
-                      ? 'text-error line-through'
-                      : 'text-highlighted',
-                  ]"
-                >
+            <div class="flex flex-1 items-center justify-between gap-2 pr-2 min-w-0">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-semibold text-sm text-highlighted">
                   v{{ item.group.version }}
                 </span>
                 <UBadge
                   v-if="item.group.isDeprecated"
                   color="error"
-                  variant="subtle"
+                  variant="soft"
                   size="xs"
-                  icon="i-lucide-ban"
-                  label="Deprecated · Blocked"
-                />
+                  icon="i-lucide-lock"
+                >
+                  Deprecated
+                </UBadge>
                 <UBadge
                   v-else-if="item.group.isPrerelease"
                   color="warning"
-                  variant="subtle"
-                  size="xs"
-                  icon="i-lucide-flask-conical"
-                  label="Pre-release"
-                />
-                <UBadge
-                  v-else
-                  color="neutral"
                   variant="soft"
                   size="xs"
-                  label="Previous"
-                />
+                >
+                  Pre-release
+                </UBadge>
+                <UBadge v-else color="neutral" variant="soft" size="xs">
+                  Stable
+                </UBadge>
               </div>
-
-              <span class="text-xs text-muted">
-                {{ item.group.files.length }} file(s) ·
-                {{ formatShortDate(item.group.createdAt) }}
+              <span class="shrink-0 text-xs text-muted">
+                {{ formatDate(item.group.createdAt) }}
               </span>
             </div>
           </template>
 
-          <template #body="{ item }">
-            <div class="space-y-3 border-t border-muted pt-3.5">
-              <!-- Deprecated Warning Banner -->
+          <template #content="{ item }">
+            <div class="space-y-3 border-t border-default pt-3">
               <UAlert
                 v-if="item.group.isDeprecated"
                 color="error"
                 variant="soft"
-                icon="i-lucide-shield-alert"
-                title="Deprecated Version — Downloads Blocked"
-                :description="
-                  item.group.deprecationReason ||
-                  'This version is deprecated and cannot be downloaded. Please use the Latest release instead.'
-                "
+                icon="i-lucide-lock"
+                title="Deprecated version — download disabled"
               />
-
-              <!-- Version-level Actions -->
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold text-muted">
-                  Released {{ formatShortDate(item.group.createdAt) }}
-                </span>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-link"
-                    label="Copy Link"
-                    @click="copyShareLink(item.group.version)"
-                  />
-                  <UButton
-                    v-if="user?.isAdmin"
-                    size="xs"
-                    :color="item.group.isDeprecated ? 'success' : 'error'"
-                    variant="soft"
-                    :icon="
-                      item.group.isDeprecated
-                        ? 'i-lucide-rotate-ccw'
-                        : 'i-lucide-ban'
-                    "
-                    :loading="mutatingDepKey === `version:${item.group.version}`"
-                    :label="
-                      item.group.isDeprecated
-                        ? 'Restore Version'
-                        : 'Deprecate Version'
-                    "
-                    @click="
-                      handleToggleDeprecated({
-                        type: 'version',
-                        target: item.group.version,
-                        currentlyDeprecated: item.group.isDeprecated,
-                        label: `v${item.group.version}`,
-                      })
-                    "
-                  />
-                </div>
-              </div>
-
-              <!-- Files List -->
+              <MarkdownViewer
+                v-if="item.group.changelog"
+                :content="item.group.changelog"
+              />
               <div class="space-y-2">
                 <div
-                  v-for="rel in item.group.files"
+                  v-for="rel in item.group.releases"
                   :key="rel.id"
-                  :class="[
-                    'rounded-xl border p-3',
-                    rel.isDeprecated
-                      ? 'border-error/30 bg-error/5'
-                      : 'border-default bg-muted/35',
-                  ]"
+                  class="flex items-center justify-between gap-2 rounded-xl bg-muted/60 p-3"
                 >
-                  <div class="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
-                    <div class="min-w-0 space-y-1">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <PlatformIcon
-                          :platform="rel.platform"
-                          class="size-4 text-primary"
-                        />
-                        <span
-                          :class="[
-                            'truncate font-mono text-xs font-bold text-highlighted',
-                            rel.isDeprecated ? 'line-through opacity-65' : '',
-                          ]"
-                        >
-                          {{ rel.fileName }}
-                        </span>
-                        <UBadge
-                          v-if="rel.edition !== 'Standard'"
-                          color="info"
-                          variant="subtle"
-                          size="xs"
-                          :label="rel.edition"
-                        />
-                        <UBadge
-                          color="neutral"
-                          variant="soft"
-                          size="xs"
-                          :label="formatExtLabel(rel.fileFormat)"
-                        />
-                      </div>
-                      <div class="text-[11px] text-muted">
-                        {{ PLATFORM_MAP[rel.platform].shortLabel }} ·
-                        {{ rel.arch }} · {{ rel.fileSize }} ·
-                        {{ rel.downloadCount }} downloads
-                      </div>
+                  <div class="min-w-0">
+                    <div
+                      class="truncate text-xs font-medium"
+                      :class="rel.isDeprecated ? 'line-through text-muted' : 'text-highlighted'"
+                    >
+                      {{ rel.fileName }}
                     </div>
-
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <UButton
-                        v-if="rel.sha256"
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        icon="i-lucide-shield-check"
-                        label="SHA-256"
-                        @click="
-                          expandedChecksumId =
-                            expandedChecksumId === rel.id ? null : rel.id
-                        "
-                      />
-                      <UButton
-                        v-if="!rel.isDeprecated"
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        icon="i-lucide-qr-code"
-                        aria-label="QR Code"
-                        @click="openQr(rel)"
-                      />
-                      <UButton
-                        v-if="user?.isAdmin"
-                        size="xs"
-                        :color="rel.isDeprecated ? 'success' : 'error'"
-                        variant="ghost"
-                        :icon="
-                          rel.isDeprecated
-                            ? 'i-lucide-rotate-ccw'
-                            : 'i-lucide-ban'
-                        "
-                        :loading="mutatingDepKey === `file:${rel.id}`"
-                        :label="rel.isDeprecated ? 'Restore' : 'Deprecate'"
-                        @click="
-                          handleToggleDeprecated({
-                            type: 'file',
-                            target: rel.id,
-                            currentlyDeprecated: rel.isDeprecated,
-                            label: rel.fileName,
-                          })
-                        "
-                      />
-                      <UButton
-                        v-if="!rel.isDeprecated"
-                        size="xs"
-                        color="primary"
-                        variant="soft"
-                        icon="i-lucide-download"
-                        label="Download"
-                        @click="startDownload(rel)"
-                      />
-                      <UButton
-                        v-else
-                        size="xs"
-                        color="error"
-                        variant="subtle"
-                        icon="i-lucide-ban"
-                        label="Blocked"
-                        disabled
-                      />
+                    <div class="text-[11px] text-muted">
+                      {{ rel.fileSizeLabel }} · {{ rel.arch }}
                     </div>
                   </div>
-
-                  <div
-                    v-if="rel.sha256 && expandedChecksumId === rel.id"
-                    class="mt-2.5"
+                  <UBadge
+                    v-if="rel.isDeprecated"
+                    color="error"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-lock"
                   >
-                    <ChecksumVerifier
-                      :expected-sha256="rel.sha256"
-                      :file-name="rel.fileName"
-                    />
-                  </div>
+                    Blocked
+                  </UBadge>
+                  <UButton
+                    v-else
+                    :to="buildDownloadUrl(rel)"
+                    external
+                    color="neutral"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-download"
+                    class="rounded-full"
+                  >
+                    Download
+                  </UButton>
+                </div>
+              </div>
+            </div>
+          </template>
+        </UAccordion>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         LAYOUT C: NATIVE BENTO (DEFAULT) — Clean Airy App Store + 4-Col Stats Strip
+         ==================================================================== -->
+    <div v-else class="space-y-6">
+      <!-- Clean Open App Header (Zero Double-Nested Boxes!) -->
+      <section class="space-y-5">
+        <div class="flex items-center gap-4">
+          <AppIconBadge
+            :name="app.name"
+            :icon-url="app.iconUrl"
+            :icon-svg="app.iconSvg"
+            :accent-color="app.accentColor"
+            size="xl"
+          />
+          <div class="min-w-0 flex-1">
+            <h1 class="truncate text-2xl font-bold tracking-tight text-highlighted sm:text-3xl">
+              {{ app.name }}
+            </h1>
+            <p class="mt-0.5 text-sm text-muted">
+              {{ app.category || "SSE App" }}
+              <span v-if="app.githubSync?.enabled" class="text-emerald-600 dark:text-emerald-400">
+                · GitHub Verified
+              </span>
+            </p>
+            <p
+              v-if="app.tagline"
+              class="mt-1 hidden text-xs text-muted sm:block"
+            >
+              {{ app.tagline }}
+            </p>
+          </div>
+        </div>
+
+        <!-- Primary Action Row: Full-width Emerald CTA + Inline QR & Share Icons -->
+        <div class="flex items-center gap-2">
+          <a
+            v-if="primaryDownload"
+            :href="buildDownloadUrl(primaryDownload)"
+            class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-emerald-500/20 transition-colors hover:bg-emerald-600 sm:flex-none"
+          >
+            <UIcon name="i-lucide-download" class="size-4.5" />
+            <span class="truncate">
+              Download v{{ primaryDownload.version }} ({{ formatExtLabel(primaryDownload.fileFormat) }})
+            </span>
+          </a>
+          <div
+            v-else
+            class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-muted px-5 py-3 text-sm font-medium text-muted sm:flex-none"
+          >
+            <UIcon name="i-lucide-ban" class="size-4" />
+            No Active Build
+          </div>
+
+          <button
+            v-if="primaryDownload"
+            type="button"
+            aria-label="QR Code"
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-elevated text-highlighted ring-1 ring-default transition-colors hover:bg-muted"
+            @click="qrRelease = primaryDownload"
+          >
+            <UIcon name="i-lucide-qr-code" class="size-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Share"
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-elevated text-highlighted ring-1 ring-default transition-colors hover:bg-muted"
+            @click="handleShare"
+          >
+            <UIcon name="i-lucide-share-2" class="size-5" />
+          </button>
+        </div>
+
+        <!-- Clean 4-Column Horizontal Stats Strip (Never wraps awkwardly on mobile!) -->
+        <div class="grid grid-cols-4 divide-x divide-default rounded-2xl bg-elevated py-3 text-center ring-1 ring-default">
+          <div class="px-2">
+            <div class="text-sm font-bold text-highlighted">{{ app.totalDownloads }}</div>
+            <div class="mt-0.5 text-[11px] text-muted">Downloads</div>
+          </div>
+          <div class="px-2">
+            <div class="flex items-center justify-center gap-1 text-sm font-bold text-highlighted">
+              <PlatformIcon
+                v-if="availablePlatforms[0]"
+                :platform="availablePlatforms[0]"
+                class="size-4 text-emerald-500"
+              />
+              <span class="hidden sm:inline">
+                {{ availablePlatforms[0] ? PLATFORM_MAP[availablePlatforms[0]]?.shortLabel : "Multi" }}
+              </span>
+            </div>
+            <div class="mt-0.5 text-[11px] text-muted">
+              {{ availablePlatforms.length > 1 ? `${availablePlatforms.length} OS` : (availablePlatforms[0] ? PLATFORM_MAP[availablePlatforms[0]]?.shortLabel : "OS") }}
+            </div>
+          </div>
+          <div class="px-2">
+            <div class="text-sm font-bold text-highlighted">{{ allVersionGroups.length }}</div>
+            <div class="mt-0.5 text-[11px] text-muted">Releases</div>
+          </div>
+          <a
+            v-if="app.repoUrl"
+            :href="app.repoUrl"
+            target="_blank"
+            class="px-2 group"
+          >
+            <div class="flex items-center justify-center text-highlighted group-hover:text-primary transition-colors">
+              <UIcon name="i-lucide-github" class="size-4.5" />
+            </div>
+            <div class="mt-0.5 text-[11px] text-muted group-hover:text-primary transition-colors">GitHub</div>
+          </a>
+          <div v-else class="px-2">
+            <div class="flex items-center justify-center text-emerald-500">
+              <UIcon name="i-lucide-shield-check" class="size-4.5" />
+            </div>
+            <div class="mt-0.5 text-[11px] text-muted">Verified</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Segmented Channel Pills + Search -->
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="inline-flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl bg-muted/70 p-1 ring-1 ring-inset ring-default">
+          <button
+            v-for="tab in channelTabs"
+            :key="tab.id"
+            type="button"
+            class="shrink-0 flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all"
+            :class="
+              channelFilter === tab.id
+                ? 'bg-elevated text-highlighted shadow-xs'
+                : 'text-muted hover:text-highlighted'
+            "
+            @click="channelFilter = tab.id"
+          >
+            <span>{{ tab.label }}</span>
+            <span class="text-[10px] opacity-65">{{ tab.count }}</span>
+          </button>
+        </div>
+
+        <UInput
+          v-model="releaseSearch"
+          icon="i-lucide-search"
+          placeholder="Search versions or files..."
+          size="md"
+          class="w-full sm:w-64"
+        />
+      </div>
+
+      <!-- Elevated Latest Release Card -->
+      <section
+        v-if="latestGroup"
+        class="rounded-2xl bg-elevated p-5 ring-1 ring-default"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-base font-bold text-highlighted">
+              v{{ latestGroup.version }}
+            </span>
+            <UBadge color="success" variant="soft" size="xs">Latest</UBadge>
+          </div>
+          <span class="text-xs text-muted">{{ formatDate(latestGroup.createdAt) }}</span>
+        </div>
+
+        <div class="mt-4 space-y-4">
+          <MarkdownViewer
+            v-if="latestGroup.changelog"
+            :content="latestGroup.changelog"
+          />
+
+          <div class="space-y-2">
+            <div
+              v-for="rel in latestGroup.releases"
+              :key="rel.id"
+              class="flex flex-col gap-2.5 rounded-xl bg-muted/60 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <PlatformIcon :platform="rel.platform" class="size-4 shrink-0 text-emerald-500" />
+                  <span class="truncate font-mono text-xs font-semibold text-highlighted">
+                    {{ rel.fileName }}
+                  </span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-muted">
+                  {{ rel.fileSizeLabel }} · {{ rel.arch }}
+                  <span v-if="rel.edition && rel.edition !== 'Standard'"> · {{ rel.edition }}</span>
                 </div>
               </div>
 
-              <!-- Notes -->
-              <div
-                v-if="item.group.notes"
-                class="rounded-xl border border-muted bg-muted/25 p-3.5"
-              >
-                <MarkdownViewer :content="item.group.notes" />
+              <div class="flex items-center gap-1.5 shrink-0">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-qr-code"
+                  @click="qrRelease = rel"
+                />
+                <UButton
+                  :to="buildDownloadUrl(rel)"
+                  external
+                  color="primary"
+                  size="xs"
+                  icon="i-lucide-download"
+                >
+                  Download
+                </UButton>
+              </div>
+            </div>
+          </div>
+
+          <ChecksumVerifier
+            v-for="rel in latestGroup.releases.filter((r) => r.sha256)"
+            :key="`bento-chk-${rel.id}`"
+            :expected-sha256="rel.sha256"
+            :file-name="rel.fileName"
+          />
+        </div>
+      </section>
+
+      <!-- Minimal Flat Accordion Rows for Older / Pre-release / Deprecated Versions -->
+      <section v-if="olderGroups.length > 0" class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">
+            Older &amp; Other Releases ({{ olderGroups.length }})
+          </h2>
+          <div class="flex items-center gap-1">
+            <UButton size="xs" color="neutral" variant="ghost" @click="expandAllOlder">
+              Expand all
+            </UButton>
+            <UButton size="xs" color="neutral" variant="ghost" @click="collapseAllOlder">
+              Collapse
+            </UButton>
+          </div>
+        </div>
+
+        <UAccordion
+          v-model="openAccordionValues"
+          type="multiple"
+          :items="olderAccordionItems"
+          :ui="{
+            root: 'space-y-2',
+            item: 'rounded-2xl bg-elevated px-4 ring-1 ring-default overflow-hidden',
+            trigger: 'py-3.5 text-left',
+            content: 'pb-4',
+          }"
+        >
+          <template #default="{ item }">
+            <div class="flex flex-1 items-center justify-between gap-2 pr-2 min-w-0">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="font-mono text-sm font-semibold text-highlighted">
+                  v{{ item.group.version }}
+                </span>
+                <UBadge
+                  v-if="item.group.isDeprecated"
+                  color="error"
+                  variant="soft"
+                  size="xs"
+                  icon="i-lucide-ban"
+                >
+                  Deprecated
+                </UBadge>
+                <UBadge
+                  v-else-if="item.group.isPrerelease"
+                  color="warning"
+                  variant="soft"
+                  size="xs"
+                >
+                  Pre-release
+                </UBadge>
+                <UBadge v-else color="neutral" variant="soft" size="xs">
+                  Stable
+                </UBadge>
+              </div>
+              <span class="shrink-0 text-xs text-muted">
+                {{ formatDate(item.group.createdAt) }}
+              </span>
+            </div>
+          </template>
+
+          <template #content="{ item }">
+            <div class="space-y-3 border-t border-default pt-3">
+              <UAlert
+                v-if="item.group.isDeprecated"
+                color="error"
+                variant="soft"
+                icon="i-lucide-shield-ban"
+                title="Deprecated version — downloads disabled"
+                description="This build has been deprecated and cannot be downloaded."
+              />
+
+              <MarkdownViewer
+                v-if="item.group.changelog"
+                :content="item.group.changelog"
+              />
+
+              <div class="space-y-2">
+                <div
+                  v-for="rel in item.group.releases"
+                  :key="rel.id"
+                  class="flex flex-col gap-2 rounded-xl bg-muted/60 p-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <PlatformIcon :platform="rel.platform" class="size-3.5 shrink-0 text-muted" />
+                      <span
+                        class="truncate font-mono text-xs"
+                        :class="rel.isDeprecated ? 'line-through text-muted' : 'text-highlighted'"
+                      >
+                        {{ rel.fileName }}
+                      </span>
+                    </div>
+                    <div class="mt-0.5 text-[11px] text-muted">
+                      {{ rel.fileSizeLabel }} · {{ rel.arch }}
+                    </div>
+                  </div>
+
+                  <UBadge
+                    v-if="rel.isDeprecated"
+                    color="error"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-lock"
+                  >
+                    Blocked
+                  </UBadge>
+                  <div v-else class="flex items-center gap-1.5 shrink-0">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-qr-code"
+                      @click="qrRelease = rel"
+                    />
+                    <UButton
+                      :to="buildDownloadUrl(rel)"
+                      external
+                      color="neutral"
+                      variant="soft"
+                      size="xs"
+                      icon="i-lucide-download"
+                    >
+                      Download
+                    </UButton>
+                  </div>
+                </div>
               </div>
             </div>
           </template>
         </UAccordion>
       </section>
 
-      <!-- Empty Filter State -->
-      <UCard
+      <div
         v-if="!latestGroup && olderGroups.length === 0"
-        class="py-10 text-center"
+        class="rounded-2xl border border-dashed border-default p-10 text-center text-xs text-muted"
       >
-        <div class="flex flex-col items-center gap-2">
-          <UIcon name="i-lucide-filter-x" class="size-8 text-muted" />
-          <div class="text-sm font-bold text-highlighted">
-            No releases match your current filters
-          </div>
-          <UButton
-            size="xs"
-            color="primary"
-            variant="soft"
-            label="Show All Releases"
-            @click="
-              selectedTab = 'all';
-              selectedChannel = 'all';
-              selectedEdition = 'all';
-              selectedFormat = 'all';
-              releaseSearch = '';
-            "
-          />
-        </div>
-      </UCard>
+        No releases match your current filters.
+      </div>
+    </div>
 
-      <QrDownloadModal
-        v-model:open="qrModalOpen"
-        :app-name="app.name"
-        :file-name="qrTarget.fileName"
-        :download-url="qrTarget.downloadUrl"
-      />
-    </template>
+    <!-- QR Download Modal -->
+    <QrDownloadModal
+      v-if="qrRelease && app"
+      v-model:open="qrOpen"
+      :app-name="app.name"
+      :version="qrRelease.version"
+      :file-name="qrRelease.fileName"
+      :download-path="buildDownloadUrl(qrRelease)"
+    />
+
+    <!-- Admin Manage Deprecated Versions Modal (Wildcard Combobox + Checkboxes) -->
+    <UModal
+      v-model:open="deprecateModalOpen"
+      title="Manage Deprecated Versions"
+      description="Block exact versions or wildcard ranges (e.g. v1.x, v1.1.x). Matched builds are blocked in UI and at /api/download."
+      :ui="{ content: 'sm:max-w-xl' }"
+    >
+      <template #body>
+        <DeprecationRulePicker
+          v-model="draftDeprecatedRules"
+          :versions="allKnownVersions"
+        />
+      </template>
+
+      <template #footer>
+        <div class="flex w-full items-center justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            @click="deprecateModalOpen = false"
+          >
+            Cancel
+          </UButton>
+          <UButton
+            color="error"
+            icon="i-lucide-shield-ban"
+            :loading="savingDeprecated"
+            @click="saveDeprecatedRules"
+          >
+            Save Deprecation Rules
+          </UButton>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>

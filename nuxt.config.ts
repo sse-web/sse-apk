@@ -4,6 +4,12 @@ export default defineNuxtConfig({
   compatibilityDate: "2026-07-01",
   devtools: { enabled: false },
 
+  runtimeConfig: {
+    public: {
+      defaultUiTheme: process.env.NUXT_PUBLIC_DEFAULT_UI_THEME || "bento",
+    },
+  },
+
   colorMode: {
     preference: "system",
     fallback: "dark",

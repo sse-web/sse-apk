@@ -6,26 +6,75 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Light mode surface polish so cards clearly pop off the cool slate canvas */
-:root {
-  --ui-bg: #f1f5f9;
-  --ui-bg-muted: #e8eef5;
+/* ==========================================================================
+   THEME 1: BENTO — Native App Store (Airy, Tonal Surfaces, Zero Clutter)
+   ========================================================================== */
+:root,
+html[data-ui-theme="bento"] {
+  --ui-bg: #f6f7f9;
+  --ui-bg-muted: #eceff3;
   --ui-bg-elevated: #ffffff;
-  --ui-bg-accented: #e2e8f0;
-  --ui-border: #d5deea;
-  --ui-border-muted: #e2e8f0;
-  --ui-border-accented: #b9c7da;
+  --ui-bg-accented: #e5e9f0;
+  --ui-border: rgba(15, 23, 42, 0.08);
+  --ui-border-muted: rgba(15, 23, 42, 0.06);
+  --ui-border-accented: rgba(15, 23, 42, 0.14);
 }
 
-/* Deep high-contrast dark mode surfaces */
-.dark {
-  --ui-bg: #070b14;
-  --ui-bg-muted: #0d1424;
-  --ui-bg-elevated: #11192c;
-  --ui-bg-accented: #1a243b;
-  --ui-border: #23304c;
-  --ui-border-muted: #18233a;
-  --ui-border-accented: #324468;
+.dark,
+html.dark[data-ui-theme="bento"] {
+  --ui-bg: #0c0d10;
+  --ui-bg-muted: #14161b;
+  --ui-bg-elevated: #181a20;
+  --ui-bg-accented: #22252e;
+  --ui-border: rgba(255, 255, 255, 0.07);
+  --ui-border-muted: rgba(255, 255, 255, 0.05);
+  --ui-border-accented: rgba(255, 255, 255, 0.13);
+}
+
+/* ==========================================================================
+   THEME 2: LINEAR — Developer Precision (Pure Hairline Surfaces + Glow)
+   ========================================================================== */
+html[data-ui-theme="linear"] {
+  --ui-bg: #ffffff;
+  --ui-bg-muted: #fafafa;
+  --ui-bg-elevated: #ffffff;
+  --ui-bg-accented: #f4f4f5;
+  --ui-border: #e4e4e7;
+  --ui-border-muted: #f4f4f5;
+  --ui-border-accented: #d4d4d8;
+}
+
+html.dark[data-ui-theme="linear"] {
+  --ui-bg: #09090b;
+  --ui-bg-muted: #0e0e11;
+  --ui-bg-elevated: #111114;
+  --ui-bg-accented: #18181b;
+  --ui-border: rgba(255, 255, 255, 0.09);
+  --ui-border-muted: rgba(255, 255, 255, 0.06);
+  --ui-border-accented: rgba(255, 255, 255, 0.16);
+}
+
+/* ==========================================================================
+   THEME 3: EXPRESSIVE — Ambient Aurora & Soft Tactile Cards
+   ========================================================================== */
+html[data-ui-theme="expressive"] {
+  --ui-bg: #f5f4f8;
+  --ui-bg-muted: #eceaf3;
+  --ui-bg-elevated: #ffffff;
+  --ui-bg-accented: #e6e2f0;
+  --ui-border: rgba(99, 102, 241, 0.12);
+  --ui-border-muted: rgba(99, 102, 241, 0.08);
+  --ui-border-accented: rgba(99, 102, 241, 0.22);
+}
+
+html.dark[data-ui-theme="expressive"] {
+  --ui-bg: #0b0a10;
+  --ui-bg-muted: #13111c;
+  --ui-bg-elevated: #181524;
+  --ui-bg-accented: #221e33;
+  --ui-border: rgba(167, 139, 250, 0.12);
+  --ui-border-muted: rgba(167, 139, 250, 0.08);
+  --ui-border-accented: rgba(167, 139, 250, 0.24);
 }
 
 html {
@@ -37,6 +86,34 @@ body {
   color: var(--ui-text);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+}
+
+/* Linear subtle top radial emerald spotlight */
+.linear-spotlight {
+  background: radial-gradient(
+    65% 420px at 50% -80px,
+    rgba(16, 185, 129, 0.11),
+    transparent 70%
+  );
+}
+.dark .linear-spotlight {
+  background: radial-gradient(
+    65% 420px at 50% -80px,
+    rgba(16, 185, 129, 0.16),
+    transparent 70%
+  );
+}
+
+/* Expressive floating glass dock */
+.expressive-dock {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 12px 36px -8px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(99, 102, 241, 0.14);
+}
+.dark .expressive-dock {
+  background: rgba(24, 21, 36, 0.82);
+  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(167, 139, 250, 0.2);
 }
 
 /* Shiki dual-theme code blocks */
@@ -51,4 +128,13 @@ body {
 
 .sse-shiki-block code {
   font-family: var(--font-mono);
+}
+
+/* Hide scrollbars cleanly for horizontal pill rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
