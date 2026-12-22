@@ -13,6 +13,19 @@ const props = defineProps<{
 
 const { isBento, isLinear, isExpressive } = useUiTheme();
 
+function stripMarkdown(raw?: string | null): string {
+  if (!raw) return "";
+  return raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[*_~>-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const bestRelease = computed(() => {
   return (
     pickBestReleaseForPlatform(props.app.releases, props.preferredOs) ||
@@ -22,9 +35,15 @@ const bestRelease = computed(() => {
   );
 });
 
-const latestVersion = computed(
-  () => bestRelease.value?.version || props.app.latestVersion || null
-);
+const latestVersion = computed(() => bestRelease.value?.version || null);
+
+const cleanSummary = computed(() => {
+  return (
+    stripMarkdown(props.app.description) ||
+    props.app.tagline ||
+    "Verified multi-platform release."
+  );
+});
 
 const uniquePlatforms = computed<PlatformId[]>(() => {
   const seen = new Set<PlatformId>();
@@ -55,9 +74,9 @@ const totalDownloadsLabel = computed(() => {
         <div class="flex items-center gap-3 min-w-0">
           <AppIconBadge
             :name="app.name"
-            :icon-url="app.iconUrl"
+            :icon="app.icon"
             :icon-svg="app.iconSvg"
-            :accent-color="app.accentColor"
+            :accent="app.accent"
             size="md"
           />
           <div class="min-w-0">
@@ -85,7 +104,7 @@ const totalDownloadsLabel = computed(() => {
       </div>
 
       <p class="mt-3 line-clamp-2 text-xs leading-relaxed text-muted">
-        {{ app.tagline || app.description || "Verified multi-platform release." }}
+        {{ app.tagline || cleanSummary }}
       </p>
     </div>
 
@@ -118,11 +137,10 @@ const totalDownloadsLabel = computed(() => {
     :to="`/app/${app.slug}`"
     class="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-default bg-elevated p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
   >
-    <!-- Ambient icon-tinted top glow -->
     <div
       class="pointer-events-none absolute inset-x-0 top-0 h-24 opacity-15 transition-opacity group-hover:opacity-25 dark:opacity-25"
       :style="{
-        background: `radial-gradient(80% 100% at 20% 0%, ${app.accentColor || '#8b5cf6'}, transparent 75%)`,
+        background: `radial-gradient(80% 100% at 20% 0%, ${app.accent || '#8b5cf6'}, transparent 75%)`,
       }"
     />
 
@@ -130,9 +148,9 @@ const totalDownloadsLabel = computed(() => {
       <div class="flex items-center gap-3.5">
         <AppIconBadge
           :name="app.name"
-          :icon-url="app.iconUrl"
+          :icon="app.icon"
           :icon-svg="app.iconSvg"
-          :accent-color="app.accentColor"
+          :accent="app.accent"
           size="lg"
         />
         <div class="min-w-0 flex-1">
@@ -152,7 +170,7 @@ const totalDownloadsLabel = computed(() => {
       </div>
 
       <p class="mt-3.5 line-clamp-2 text-xs leading-relaxed text-muted">
-        {{ app.tagline || app.description || "Verified release from the SSE ecosystem." }}
+        {{ app.tagline || cleanSummary }}
       </p>
     </div>
 
@@ -182,7 +200,7 @@ const totalDownloadsLabel = computed(() => {
   </NuxtLink>
 
   <!-- ======================================================================
-       BENTO CARD: Clean Native App Store Bento tile (airy, tonal, zero clutter)
+       BENTO CARD: Clean Native App Store Bento tile
        ====================================================================== -->
   <NuxtLink
     v-else
@@ -193,9 +211,9 @@ const totalDownloadsLabel = computed(() => {
       <div class="flex items-center gap-3.5">
         <AppIconBadge
           :name="app.name"
-          :icon-url="app.iconUrl"
+          :icon="app.icon"
           :icon-svg="app.iconSvg"
-          :accent-color="app.accentColor"
+          :accent="app.accent"
           size="md"
         />
         <div class="min-w-0 flex-1">
@@ -217,7 +235,7 @@ const totalDownloadsLabel = computed(() => {
         v-if="app.description"
         class="mt-3 line-clamp-2 text-xs leading-relaxed text-muted"
       >
-        {{ app.description }}
+        {{ cleanSummary }}
       </p>
     </div>
 

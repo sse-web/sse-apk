@@ -47,6 +47,13 @@ const primaryArchs = computed(() => {
   );
   return Array.from(set).join(", ") || "universal";
 });
+
+const showDownloadPicker = ref(false);
+const latestActiveBuilds = computed(() => {
+  if (!app.value || !primaryDownload.value) return [];
+  const ver = primaryDownload.value.version;
+  return app.value.releases.filter((r) => r.version === ver && !r.isDeprecated);
+});
 </script>
 
 <template>
@@ -128,7 +135,7 @@ const primaryArchs = computed(() => {
       <div
         class="pointer-events-none absolute inset-0 opacity-20 dark:opacity-35"
         :style="{
-          background: `radial-gradient(85% 110% at 85% 0%, ${app.accentColor || '#8b5cf6'}, transparent 65%), radial-gradient(60% 90% at 10% 0%, #6366f1, transparent 60%)`,
+          background: `radial-gradient(85% 110% at 85% 0%, ${app.accent || '#8b5cf6'}, transparent 65%), radial-gradient(60% 90% at 10% 0%, #6366f1, transparent 60%)`,
         }"
       />
 
@@ -136,9 +143,9 @@ const primaryArchs = computed(() => {
         <div class="flex items-center gap-4">
           <AppIconBadge
             :name="app.name"
-            :icon-url="app.iconUrl"
+            :icon="app.icon"
             :icon-svg="app.iconSvg"
-            :accent-color="app.accentColor"
+            :accent="app.accent"
             size="xl"
           />
           <div class="min-w-0 flex-1">
@@ -162,8 +169,19 @@ const primaryArchs = computed(() => {
 
         <!-- Single-Row Expressive Violet CTA + Scan to Install + Share -->
         <div class="flex flex-wrap items-center gap-2.5">
+          <button
+            v-if="primaryDownload && latestActiveBuilds.length > 1"
+            type="button"
+            class="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-violet-600/25 transition-all hover:bg-violet-500 active:scale-[0.99] sm:flex-none"
+            @click="showDownloadPicker = true"
+          >
+            <UIcon name="i-lucide-download" class="size-4.5" />
+            <span class="truncate">
+              Download v{{ primaryDownload.version }} ({{ latestActiveBuilds.length }} builds)
+            </span>
+          </button>
           <a
-            v-if="primaryDownload"
+            v-else-if="primaryDownload"
             :href="buildDownloadUrl(primaryDownload)"
             class="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-violet-600/25 transition-all hover:bg-violet-500 active:scale-[0.99] sm:flex-none"
           >
@@ -515,11 +533,11 @@ const primaryArchs = computed(() => {
                 </span>
               </dd>
             </div>
-            <div v-if="app.repoUrl">
+            <div v-if="app.githubUrl">
               <dt class="text-muted">Source Repository</dt>
               <dd class="mt-1">
                 <a
-                  :href="app.repoUrl"
+                  :href="app.githubUrl"
                   target="_blank"
                   class="inline-flex items-center gap-1.5 font-medium text-violet-600 hover:underline dark:text-violet-400"
                 >
@@ -572,5 +590,14 @@ const primaryArchs = computed(() => {
         </div>
       </template>
     </UModal>
+
+    <DownloadPickerModal
+      v-if="app"
+      v-model:open="showDownloadPicker"
+      :app="app"
+      :releases="latestActiveBuilds"
+      :build-download-url="buildDownloadUrl"
+      @select-qr="(rel) => (qrRelease = rel)"
+    />
   </div>
 </template>

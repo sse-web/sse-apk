@@ -358,12 +358,12 @@ const recommendedApps = computed(() => {
         </div>
         <span class="text-xs text-muted">Curated SSE Apps</span>
       </div>
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 no-scrollbar sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-4">
         <NuxtLink
           v-for="rec in recommendedApps"
           :key="`rec-${rec.slug}`"
           :to="`/app/${rec.slug}`"
-          class="group flex items-center gap-3 rounded-2xl border border-default bg-elevated/80 p-3.5 transition hover:border-primary/50 hover:shadow-sm"
+          class="group flex min-w-[235px] shrink-0 snap-start items-center gap-3 rounded-2xl border border-default bg-elevated/80 p-3.5 transition hover:border-primary/50 hover:shadow-sm sm:min-w-0"
         >
           <AppIconBadge
             :name="rec.name"

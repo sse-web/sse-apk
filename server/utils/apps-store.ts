@@ -145,12 +145,25 @@ export function pickLatestReleaseNotes(
   releases: ReleaseBuildDTO[],
   releaseNotes: Record<string, string>
 ): string {
-  const latest =
-    releases.find((r) => r.isLatest && !r.isDeprecated) ||
-    releases.find((r) => !r.isDeprecated) ||
-    releases[0];
-  if (!latest) return "";
-  return cleanWhatsNewFromNotes(releaseNotes[latest.version] || latest.changelog || "");
+  if (!releases || releases.length === 0) return "";
+  const sorted = [...releases].sort((a, b) => {
+    const aLatest = a.isLatest && !a.isDeprecated ? 1 : 0;
+    const bLatest = b.isLatest && !b.isDeprecated ? 1 : 0;
+    if (bLatest !== aLatest) return bLatest - aLatest;
+    const aStable = !a.isDeprecated && !a.isPrerelease ? 1 : 0;
+    const bStable = !b.isDeprecated && !b.isPrerelease ? 1 : 0;
+    if (bStable !== aStable) return bStable - aStable;
+    const verCmp = compareVersionsDesc(a.version, b.version);
+    if (verCmp !== 0) return verCmp;
+    return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  });
+  for (const rel of sorted) {
+    const notes = releaseNotes[rel.version] || rel.changelog || "";
+    if (notes.trim()) {
+      return cleanWhatsNewFromNotes(notes);
+    }
+  }
+  return "";
 }
 
 export function sanitizeInlineSvg(raw: unknown): string | null {
@@ -481,8 +494,8 @@ export function serializeApkApp(
     tagline: String(doc.tagline || "").trim(),
     description: String(doc.description || "").trim(),
     whatsNew:
-      String(doc.whatsNew || "").trim().slice(0, 6000) ||
-      pickLatestReleaseNotes(releases, releaseNotes),
+      pickLatestReleaseNotes(releases, releaseNotes) ||
+      String(doc.whatsNew || "").trim().slice(0, 6000),
     packageName:
       typeof doc.packageName === "string" && doc.packageName.trim()
         ? doc.packageName.trim().slice(0, 120)
@@ -619,8 +632,9 @@ async function hydrateWithGitHubSync(
   return {
     ...app,
     whatsNew:
+      pickLatestReleaseNotes(mergedReleases, mergedNotes) ||
       app.whatsNew?.trim() ||
-      pickLatestReleaseNotes(mergedReleases, mergedNotes),
+      "",
     releases: mergedReleases,
     releaseNotes: mergedNotes,
     availablePlatforms,

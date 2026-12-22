@@ -52,6 +52,13 @@ const shortSha = computed(() => {
   const s = primaryDownload.value?.sha256;
   return s ? `${s.slice(0, 12)}...` : "Verified";
 });
+
+const showDownloadPicker = ref(false);
+const latestActiveBuilds = computed(() => {
+  if (!app.value || !primaryDownload.value) return [];
+  const ver = primaryDownload.value.version;
+  return app.value.releases.filter((r) => r.version === ver && !r.isDeprecated);
+});
 </script>
 
 <template>
@@ -129,9 +136,9 @@ const shortSha = computed(() => {
         <div class="flex items-center gap-3.5 lg:flex-col lg:items-start">
           <AppIconBadge
             :name="app.name"
-            :icon-url="app.iconUrl"
+            :icon="app.icon"
             :icon-svg="app.iconSvg"
-            :accent-color="app.accentColor"
+            :accent="app.accent"
             size="lg"
           />
           <div class="min-w-0">
@@ -158,13 +165,24 @@ const shortSha = computed(() => {
 
         <!-- Solid White (Dark Mode) / Solid Black (Light Mode) Primary Download CTA -->
         <div class="space-y-2">
+          <button
+            v-if="primaryDownload && latestActiveBuilds.length > 1"
+            type="button"
+            class="flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-zinc-950"
+            @click="showDownloadPicker = true"
+          >
+            <span>
+              Download v{{ primaryDownload.version }} ({{ latestActiveBuilds.length }} builds)
+            </span>
+            <UIcon name="i-lucide-chevron-down" class="size-3.5" />
+          </button>
           <a
-            v-if="primaryDownload"
+            v-else-if="primaryDownload"
             :href="buildDownloadUrl(primaryDownload)"
             class="flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-zinc-950"
           >
             <span>
-              Download {{ formatExtLabel(primaryDownload.fileFormat).toUpperCase().replace(".", "") }} ({{ primaryDownload.fileSizeLabel }})
+              Download {{ formatExtLabel(primaryDownload.fileFormat).toUpperCase().replace(".", "") }} ({{ primaryDownload.fileSize }})
             </span>
             <UIcon name="i-lucide-download" class="size-3.5" />
           </a>
@@ -196,8 +214,8 @@ const shortSha = computed(() => {
               <span>Share</span>
             </button>
             <a
-              v-if="app.repoUrl"
-              :href="app.repoUrl"
+              v-if="app.githubUrl"
+              :href="app.githubUrl"
               target="_blank"
               class="flex items-center justify-center gap-1.5 rounded-lg border border-default bg-elevated px-2.5 py-1.5 text-[11px] font-medium text-default transition-colors hover:border-accented hover:text-highlighted"
             >
@@ -556,5 +574,14 @@ const shortSha = computed(() => {
         </div>
       </template>
     </UModal>
+
+    <DownloadPickerModal
+      v-if="app"
+      v-model:open="showDownloadPicker"
+      :app="app"
+      :releases="latestActiveBuilds"
+      :build-download-url="buildDownloadUrl"
+      @select-qr="(rel) => (qrRelease = rel)"
+    />
   </div>
 </template>
