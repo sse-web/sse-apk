@@ -31,7 +31,7 @@ const resolvedUrl = computed(() => {
   if (/^https?:\/\//i.test(raw)) return raw;
   const origin = import.meta.client
     ? window.location.origin
-    : "https://sse-apk.vercel.app";
+    : "https://sse-stores.vercel.app";
   return `${origin}${raw.startsWith("/") ? "" : "/"}${raw}`;
 });
 

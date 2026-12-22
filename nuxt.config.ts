@@ -18,7 +18,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: "SSE APK — Official Multi-Platform App Distribution",
+      title: "SSE Store — Official Multi-Platform App Distribution",
       meta: [
         { name: "viewport", content: "width=device-width, initial-scale=1" },
         {

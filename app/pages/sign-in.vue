@@ -25,7 +25,7 @@ const loginHref = computed(
             Sign in with SSE Accounts
           </h1>
           <p class="mt-1 text-xs leading-relaxed text-muted">
-            Downloads on SSE APK are protected by SSE World SSO so your personal
+            Downloads on SSE Store are protected by SSE World SSO so your personal
             download history and update notifications stay synced.
           </p>
         </div>

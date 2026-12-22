@@ -90,7 +90,7 @@ async function toggleField(app: ApkAppDTO, field: "published" | "featured") {
 async function deleteApp(app: ApkAppDTO) {
   if (
     !window.confirm(
-      `Delete "${app.name}" permanently from SSE APK? This cannot be undone.`
+      `Delete "${app.name}" permanently from SSE Store? This cannot be undone.`
     )
   ) {
     return;
@@ -103,7 +103,7 @@ async function deleteApp(app: ApkAppDTO) {
     await loadStudioApps();
     toast.add({
       title: "Deleted",
-      description: `${app.name} removed from SSE APK.`,
+      description: `${app.name} removed from SSE Store.`,
       color: "warning",
     });
   } catch {

@@ -247,8 +247,8 @@ export function useAppDetail(slugRef: Ref<string> | ComputedRef<string>) {
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `${app.value.name} — SSE APK`,
-          text: app.value.tagline || `Download ${app.value.name} on SSE APK`,
+          title: `${app.value.name} — SSE Store`,
+          text: app.value.tagline || `Download ${app.value.name} on SSE Store`,
           url: shareUrl,
         });
         return;

@@ -51,7 +51,7 @@ const navLinks = computed(() => {
           <div class="flex size-7 items-center justify-center rounded-md bg-emerald-500/15 text-emerald-500 ring-1 ring-emerald-500/30">
             <UIcon name="i-lucide-package-check" class="size-4" />
           </div>
-          <span class="text-sm font-semibold tracking-tight text-highlighted">SSE APK</span>
+          <span class="text-sm font-semibold tracking-tight text-highlighted">SSE Store</span>
         </NuxtLink>
 
         <span class="hidden sm:inline text-muted/40">/</span>
@@ -100,7 +100,7 @@ const navLinks = computed(() => {
           <UIcon name="i-lucide-package-check" class="size-4.5" />
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-[15px] font-bold tracking-tight text-highlighted">SSE APK</span>
+          <span class="text-[15px] font-bold tracking-tight text-highlighted">SSE Store</span>
           <span class="hidden sm:inline-flex rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
             v3.0.0
           </span>

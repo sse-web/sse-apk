@@ -1,4 +1,4 @@
-# SSE APK (Nuxt 4 + Nuxt UI v4) — v3.0.0
+# SSE Store (Nuxt 4 + Nuxt UI v4) — v3.0.0
 
 Official app distribution hub for the SSE ecosystem, built with **Nuxt 4**, **Nuxt UI v4 (`@nuxt/ui`)**, **Tailwind CSS v4**, and **Nitro** serverless APIs.
 

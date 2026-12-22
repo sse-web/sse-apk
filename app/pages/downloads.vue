@@ -99,7 +99,7 @@ function formatDate(iso: string) {
           No downloads yet
         </div>
         <p class="text-xs text-muted">
-          Once you download an app from SSE APK, it will appear here with update
+          Once you download an app from SSE Store, it will appear here with update
           status checks.
         </p>
         <UButton

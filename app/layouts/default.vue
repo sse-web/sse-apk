@@ -69,7 +69,7 @@ const navItems = computed(() => {
             <UIcon name="i-lucide-package-check" class="size-5" />
           </div>
           <div>
-            <div class="text-sm font-bold tracking-tight leading-none">SSE APK</div>
+            <div class="text-sm font-bold tracking-tight leading-none">SSE Store</div>
             <div class="text-[11px] text-muted mt-0.5 font-mono">v3.0.0</div>
           </div>
         </NuxtLink>
@@ -140,7 +140,7 @@ const navItems = computed(() => {
           >
             <UIcon name="i-lucide-package-check" class="size-4.5" />
           </div>
-          <span class="text-sm font-bold tracking-tight">SSE APK</span>
+          <span class="text-sm font-bold tracking-tight">SSE Store</span>
         </NuxtLink>
         <div class="flex items-center gap-1">
           <UiThemeSwitcher compact />
@@ -204,7 +204,7 @@ const navItems = computed(() => {
       >
         <div class="flex items-center gap-2 font-medium">
           <UIcon name="i-lucide-shield-check" class="size-4 text-primary" />
-          <span>SSE APK · Verified Multi-Platform Releases</span>
+          <span>SSE Store · Verified Multi-Platform Releases</span>
         </div>
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-1.5">

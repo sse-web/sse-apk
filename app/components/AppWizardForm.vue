@@ -620,7 +620,7 @@ async function handlePublish() {
 
     toast.add({
       title: isEdit.value ? "Changes Saved" : "App Published",
-      description: `${name.value} is live on SSE APK.`,
+      description: `${name.value} is live on SSE Store.`,
       color: "success",
       icon: "i-lucide-rocket",
     });
@@ -707,7 +707,7 @@ function updateReleaseNoteForDraft(val: string) {
         <p class="text-xs text-muted">
           Only SSE Admins or Heads can add or edit apps.
         </p>
-        <UButton to="/" color="primary" label="Back to SSE APK" />
+        <UButton to="/" color="primary" label="Back to SSE Store" />
       </div>
     </UCard>
 
