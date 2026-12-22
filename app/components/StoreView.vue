@@ -62,7 +62,7 @@ const recommendedApps = computed(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6 min-w-0">
     <!-- ====================================================================
          THEME 2: LINEAR — Minimalist Precision Header & Command Search
          ==================================================================== -->
@@ -363,7 +363,10 @@ const recommendedApps = computed(() => {
           v-for="rec in recommendedApps"
           :key="`rec-${rec.slug}`"
           :to="`/app/${rec.slug}`"
-          class="group flex min-w-[235px] shrink-0 snap-start items-center gap-3 rounded-2xl border border-default bg-elevated/80 p-3.5 transition hover:border-primary/50 hover:shadow-sm sm:min-w-0"
+          :class="[
+            'group flex shrink-0 snap-start items-center gap-3 overflow-hidden rounded-2xl border border-default bg-elevated/80 p-3.5 transition hover:border-primary/50 hover:shadow-sm sm:w-auto',
+            recommendedApps.length === 1 ? 'w-full' : 'w-[260px]'
+          ]"
         >
           <AppIconBadge
             :name="rec.name"
@@ -397,7 +400,7 @@ const recommendedApps = computed(() => {
 <!-- Loading Skeletons -->
     <div
       v-if="pending && apps.length === 0"
-      class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3"
     >
       <div
         v-for="i in 6"
@@ -452,7 +455,7 @@ const recommendedApps = computed(() => {
     <!-- Apps Grid -->
     <div
       v-else
-      class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3"
     >
       <AppCard
         v-for="app in filteredApps"

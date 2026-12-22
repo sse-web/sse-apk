@@ -147,15 +147,15 @@ export function pickLatestReleaseNotes(
 ): string {
   if (!releases || releases.length === 0) return "";
   const sorted = [...releases].sort((a, b) => {
-    const aLatest = a.isLatest && !a.isDeprecated ? 1 : 0;
-    const bLatest = b.isLatest && !b.isDeprecated ? 1 : 0;
-    if (bLatest !== aLatest) return bLatest - aLatest;
-    const aStable = !a.isDeprecated && !a.isPrerelease ? 1 : 0;
-    const bStable = !b.isDeprecated && !b.isPrerelease ? 1 : 0;
-    if (bStable !== aStable) return bStable - aStable;
+    const aActive = !a.isDeprecated ? 1 : 0;
+    const bActive = !b.isDeprecated ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+    const tA = Date.parse(a.createdAt || "") || 0;
+    const tB = Date.parse(b.createdAt || "") || 0;
+    if (tB !== tA) return tB - tA;
     const verCmp = compareVersionsDesc(a.version, b.version);
     if (verCmp !== 0) return verCmp;
-    return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+    return (a.isPrerelease ? 1 : 0) - (b.isPrerelease ? 1 : 0);
   });
   for (const rel of sorted) {
     const notes = releaseNotes[rel.version] || rel.changelog || "";

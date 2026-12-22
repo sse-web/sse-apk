@@ -4,7 +4,7 @@ import {
   normalizeGitHubRepoSlug,
   syncAppReleasesFromGitHub,
 } from "../../utils/github-sync";
-import { DEFAULT_SYNC_FORMATS } from "../../../shared/utils/platforms";
+import { DEFAULT_SYNC_FORMATS, compareVersionsDesc } from "../../../shared/utils/platforms";
 
 function buildSmartReleaseSummary(rawNotes: string, version?: string): string {
   const cleaned = (rawNotes || "").replace(/\r\n/g, "\n").trim();
@@ -149,8 +149,11 @@ export default defineEventHandler(async (event) => {
   const repo = normalizeGitHubRepoSlug(String(body.repo || ""));
   const mode = String(body.mode || "ai").toLowerCase(); // "release" | "ai"
 
-  // Auto-fetch latest GitHub release notes if changelog wasn't passed
-  if (!changelog && repo) {
+  let releasedAt: string | null = null;
+  const forceLatest = body.forceLatest !== false;
+
+  // Always fetch live from GitHub when repo is provided so we pick the truly most recent release by date/time + semver
+  if (repo && (forceLatest || !changelog)) {
     const synced = await syncAppReleasesFromGitHub({
       config: {
         enabled: true,
@@ -159,17 +162,34 @@ export default defineEventHandler(async (event) => {
         excludeKeywords: [],
         includeFormats: [...DEFAULT_SYNC_FORMATS],
         includePrereleases: true,
-        maxReleases: 5,
+        maxReleases: 25,
       },
       includeRawUrls: false,
-      forceRefresh: false,
+      forceRefresh: true,
     });
-    const latest =
-      synced.releases.find((r) => r.isLatest && !r.isDeprecated) ||
-      synced.releases[0];
+
+    const candidates = [...synced.releases]
+      .filter((r) => !r.isDeprecated)
+      .sort((a, b) => {
+        // 1. Compare by actual release timestamp (most recent date & time first)
+        const tA = Date.parse(a.createdAt || "") || 0;
+        const tB = Date.parse(b.createdAt || "") || 0;
+        if (tB !== tA) return tB - tA;
+        // 2. Tie-break by semantic version descending
+        const verCmp = compareVersionsDesc(a.version, b.version);
+        if (verCmp !== 0) return verCmp;
+        // 3. Prefer non-prerelease if same timestamp & version
+        return (a.isPrerelease ? 1 : 0) - (b.isPrerelease ? 1 : 0);
+      });
+
+    const latest = candidates[0] || synced.releases[0];
     if (latest) {
-      version = version || latest.version;
-      changelog = synced.releaseNotes[latest.version] || latest.changelog || "";
+      version = latest.version;
+      releasedAt = latest.createdAt || null;
+      const freshNotes = synced.releaseNotes[latest.version] || latest.changelog || "";
+      if (freshNotes.trim()) {
+        changelog = freshNotes.trim();
+      }
     }
   }
 
@@ -178,6 +198,7 @@ export default defineEventHandler(async (event) => {
       ok: true,
       source: "release",
       version: version || null,
+      releasedAt,
       whatsNew: buildSmartReleaseSummary(changelog, version),
     };
   }
@@ -194,6 +215,7 @@ export default defineEventHandler(async (event) => {
       ok: true,
       source: "ai",
       version: version || null,
+      releasedAt,
       whatsNew: aiResult,
     };
   }

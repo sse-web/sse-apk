@@ -28,9 +28,16 @@ const effectiveMinAndroid = computed(
 );
 
 const latestReleaseObj = computed(() => {
-  if (props.latestRelease) return props.latestRelease;
-  const active = (props.app.releases || []).filter((r) => !r.isDeprecated);
-  return active.find((r) => r.isLatest && !r.isPrerelease) || active[0] || null;
+  const active = [...(props.app.releases || [])]
+    .filter((r) => !r.isDeprecated)
+    .sort((a, b) => {
+      const tA = Date.parse(a.createdAt || "") || 0;
+      const tB = Date.parse(b.createdAt || "") || 0;
+      if (tB !== tA) return tB - tA;
+      return (a.isPrerelease ? 1 : 0) - (b.isPrerelease ? 1 : 0);
+    });
+  if (active[0]) return active[0];
+  return props.latestRelease || null;
 });
 
 const effectiveWhatsNew = computed(() => {

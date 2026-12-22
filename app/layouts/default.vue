@@ -55,7 +55,7 @@ const navItems = computed(() => {
        ====================================================================== -->
   <div
     v-if="isExpressive"
-    class="min-h-screen flex bg-default text-default"
+    class="min-h-screen flex bg-default text-default overflow-x-clip"
   >
     <!-- Desktop Left Sidebar -->
     <aside
@@ -182,13 +182,13 @@ const navItems = computed(() => {
        ====================================================================== -->
   <div
     v-else
-    class="min-h-screen flex flex-col bg-default text-default"
+    class="min-h-screen flex flex-col bg-default text-default overflow-x-clip"
     :class="isLinear ? 'linear-spotlight' : ''"
   >
     <TopNavbar />
 
     <main
-      class="mx-auto w-full flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pb-12 sm:pt-7 lg:px-8"
+      class="mx-auto w-full min-w-0 flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pb-12 sm:pt-7 lg:px-8"
       :class="isLinear ? 'max-w-6xl' : 'max-w-6xl'"
     >
       <slot />

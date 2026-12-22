@@ -10,6 +10,7 @@ import {
   ALL_ARCHS,
   ALL_FILE_FORMATS,
   DEFAULT_SYNC_FORMATS,
+  compareVersionsDesc,
   PLATFORMS,
   PLATFORM_MAP,
   formatExtLabel,
@@ -589,41 +590,63 @@ async function generateWhatsNewHandler(mode: "release" | "ai") {
   generatingWhatsNew.value = mode;
   stepNotice.value = null;
   try {
-    // Pick best available changelog from preview, releaseNotes, or manual releases
+    const repoSlug = normalizedSyncRepo.value || normalizeRepoText(githubUrl.value);
     let latestVersion = "";
     let latestChangelog = "";
-    const previewLatest = syncPreview.value?.builds?.find((b) => b.isLatest) || syncPreview.value?.builds?.[0];
-    if (previewLatest) {
-      latestVersion = previewLatest.version;
-      latestChangelog = syncPreview.value?.releaseNotes?.[previewLatest.version] || previewLatest.changelog || "";
-    }
-    if (!latestChangelog) {
-      const noteKeys = Object.keys(releaseNotes.value);
-      if (noteKeys.length > 0) {
-        latestVersion = latestVersion || noteKeys[0];
-        latestChangelog = releaseNotes.value[noteKeys[0]] || "";
+
+    // Only use local fallback when no GitHub repo is configured; otherwise let the server fetch the most recent release by date & time
+    if (!repoSlug) {
+      const sortedManual = [...manualReleases.value]
+        .filter((r) => !r.isDeprecated)
+        .sort((a, b) => compareVersionsDesc(a.version, b.version));
+      if (sortedManual[0]) {
+        latestVersion = sortedManual[0].version;
+        latestChangelog =
+          releaseNotes.value[sortedManual[0].version] || sortedManual[0].changelog || "";
+      }
+      if (!latestChangelog) {
+        const sortedKeys = Object.keys(releaseNotes.value).sort((a, b) =>
+          compareVersionsDesc(a, b)
+        );
+        if (sortedKeys.length > 0) {
+          latestVersion = sortedKeys[0];
+          latestChangelog = releaseNotes.value[sortedKeys[0]] || "";
+        }
       }
     }
 
-    const res = await $fetch<{ ok: boolean; whatsNew: string; source: string; version?: string | null }>(
-      "/api/admin/generate-whats-new",
-      {
-        method: "POST",
-        body: {
-          mode,
-          appName: name.value.trim() || "SSE App",
-          version: latestVersion,
-          changelog: latestChangelog,
-          description: description.value.trim() || tagline.value.trim(),
-          repo: normalizedSyncRepo.value || normalizeRepoText(githubUrl.value),
-        },
-      }
-    );
+    const res = await $fetch<{
+      ok: boolean;
+      whatsNew: string;
+      source: string;
+      version?: string | null;
+      releasedAt?: string | null;
+    }>("/api/admin/generate-whats-new", {
+      method: "POST",
+      body: {
+        mode,
+        forceLatest: Boolean(repoSlug),
+        appName: name.value.trim() || "SSE App",
+        version: latestVersion,
+        changelog: latestChangelog,
+        description: description.value.trim() || tagline.value.trim(),
+        repo: repoSlug,
+      },
+    });
     if (res?.whatsNew) {
       whatsNew.value = res.whatsNew;
+      const dateStr = res.releasedAt
+        ? new Date(res.releasedAt).toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })
+        : "";
       toast.add({
         title: res.source === "ai" ? "Generated with AI" : "Filled from Latest Release",
-        description: res.version ? `Based on v${res.version}` : "Ready to review and publish.",
+        description: res.version
+          ? `Based on v${res.version}${dateStr ? ` (${dateStr})` : ""}`
+          : "Ready to review and publish.",
         color: "success",
         icon: "i-lucide-sparkles",
       });

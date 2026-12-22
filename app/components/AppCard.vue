@@ -67,7 +67,7 @@ const totalDownloadsLabel = computed(() => {
   <NuxtLink
     v-if="isLinear"
     :to="`/app/${app.slug}`"
-    class="group flex flex-col justify-between rounded-xl border border-default bg-elevated p-4 transition-all hover:border-accented"
+    class="group flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-xl border border-default bg-elevated p-4 transition-all hover:border-accented"
   >
     <div>
       <div class="flex items-start justify-between gap-3">
@@ -135,7 +135,7 @@ const totalDownloadsLabel = computed(() => {
   <NuxtLink
     v-else-if="isExpressive"
     :to="`/app/${app.slug}`"
-    class="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-default bg-elevated p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
+    class="group relative flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-3xl border border-default bg-elevated p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
   >
     <div
       class="pointer-events-none absolute inset-x-0 top-0 h-24 opacity-15 transition-opacity group-hover:opacity-25 dark:opacity-25"
@@ -205,7 +205,7 @@ const totalDownloadsLabel = computed(() => {
   <NuxtLink
     v-else
     :to="`/app/${app.slug}`"
-    class="group flex flex-col justify-between rounded-2xl bg-elevated p-4.5 ring-1 ring-default transition-all duration-200 hover:ring-primary/40 hover:shadow-md"
+    class="group flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-2xl bg-elevated p-4.5 ring-1 ring-default transition-all duration-200 hover:ring-primary/40 hover:shadow-md"
   >
     <div>
       <div class="flex items-center gap-3.5">

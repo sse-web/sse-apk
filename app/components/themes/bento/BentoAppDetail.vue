@@ -81,12 +81,14 @@ const detailTabs = computed(() => [
   {
     id: "details" as DetailTab,
     label: "Details",
+    shortLabel: "Details",
     icon: "i-lucide-layout-grid",
     badge: null as string | null,
   },
   {
     id: "download" as DetailTab,
     label: "Download",
+    shortLabel: "Download",
     icon: "i-lucide-download",
     badge: latestGroup.value
       ? `v${latestGroup.value.version}`
@@ -97,6 +99,7 @@ const detailTabs = computed(() => [
   {
     id: "older" as DetailTab,
     label: "Older Versions",
+    shortLabel: "Versions",
     icon: "i-lucide-history",
     badge: olderGroups.value.length > 0 ? String(olderGroups.value.length) : null,
   },
@@ -351,7 +354,8 @@ const detailTabs = computed(() => [
               @click="activeTab = tab.id"
             >
               <UIcon :name="tab.icon" class="size-3.5 shrink-0" />
-              <span class="truncate">{{ tab.label }}</span>
+              <span class="sm:hidden whitespace-nowrap">{{ tab.shortLabel }}</span>
+              <span class="hidden sm:inline whitespace-nowrap">{{ tab.label }}</span>
               <span
                 v-if="tab.badge"
                 class="hidden sm:inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-mono leading-none"
@@ -515,7 +519,7 @@ const detailTabs = computed(() => [
         <div v-else class="space-y-4">
           <!-- Channel Filter + Search -->
           <div class="space-y-2.5">
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-4">
               <button
                 v-for="tab in channelTabs"
                 :key="tab.id"
@@ -565,30 +569,37 @@ const detailTabs = computed(() => [
                 body: 'pb-4',
               }"
             >
-              <template #leading="{ item }">
-                <div class="flex items-center gap-2">
-                  <span class="font-mono font-extrabold text-highlighted">
-                    v{{ item.group.version }}
+              <template #default="{ item }">
+                <div class="flex w-full min-w-0 items-center justify-between gap-2 pr-2">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="truncate font-mono font-extrabold text-highlighted">
+                      v{{ item.group.version }}
+                    </span>
+                    <UBadge
+                      v-if="item.group.isDeprecated"
+                      color="error"
+                      variant="soft"
+                      size="xs"
+                      class="shrink-0"
+                    >
+                      Deprecated
+                    </UBadge>
+                    <UBadge
+                      v-else-if="item.group.isPrerelease"
+                      color="warning"
+                      variant="soft"
+                      size="xs"
+                      class="shrink-0"
+                    >
+                      Pre-release
+                    </UBadge>
+                    <UBadge v-else color="neutral" variant="soft" size="xs" class="shrink-0">
+                      Stable
+                    </UBadge>
+                  </div>
+                  <span class="shrink-0 text-[11px] font-normal text-muted">
+                    {{ formatDate(item.group.createdAt) }}
                   </span>
-                  <UBadge
-                    v-if="item.group.isDeprecated"
-                    color="error"
-                    variant="soft"
-                    size="xs"
-                  >
-                    Deprecated
-                  </UBadge>
-                  <UBadge
-                    v-else-if="item.group.isPrerelease"
-                    color="warning"
-                    variant="soft"
-                    size="xs"
-                  >
-                    Pre-release
-                  </UBadge>
-                  <UBadge v-else color="neutral" variant="soft" size="xs">
-                    Stable
-                  </UBadge>
                 </div>
               </template>
 
