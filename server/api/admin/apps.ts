@@ -248,6 +248,11 @@ export default defineEventHandler(async (event) => {
     }
 
     const now = new Date();
+    const parsedReleaseDate =
+      d.releasedAt && !Number.isNaN(Date.parse(d.releasedAt))
+        ? new Date(d.releasedAt)
+        : now;
+    const resolvedReleasedAt = parsedReleaseDate.toISOString().slice(0, 10);
     const doc = {
       slug,
       name: d.name,
@@ -258,7 +263,7 @@ export default defineEventHandler(async (event) => {
       minAndroidVersion: d.minAndroidVersion?.trim() || null,
       developerName: d.developerName?.trim() || "SSE World Labs",
       contentRating: d.contentRating?.trim() || "Everyone",
-      releasedAt: d.releasedAt?.trim() || null,
+      releasedAt: resolvedReleasedAt,
       tags: normalizeTags(d.tags),
       category: d.category,
       accent: d.accent,
@@ -285,7 +290,7 @@ export default defineEventHandler(async (event) => {
       totalDownloads: 0,
       sortOrder: d.sortOrder,
       createdBy: sess.user.sub,
-      createdAt: now,
+      createdAt: parsedReleaseDate,
       updatedAt: now,
     };
 
@@ -327,7 +332,17 @@ export default defineEventHandler(async (event) => {
     if (d.minAndroidVersion !== undefined) updates.minAndroidVersion = d.minAndroidVersion?.trim() || null;
     if (d.developerName !== undefined) updates.developerName = d.developerName?.trim() || "SSE World Labs";
     if (d.contentRating !== undefined) updates.contentRating = d.contentRating?.trim() || "Everyone";
-    if (d.releasedAt !== undefined) updates.releasedAt = d.releasedAt?.trim() || null;
+    if (d.releasedAt !== undefined) {
+      const cleanRel = d.releasedAt?.trim() || "";
+      if (cleanRel && !Number.isNaN(Date.parse(cleanRel))) {
+        const dt = new Date(cleanRel);
+        updates.releasedAt = dt.toISOString().slice(0, 10);
+        updates.createdAt = dt;
+      } else {
+        const fallbackDt = current.createdAt ? new Date(current.createdAt) : new Date();
+        updates.releasedAt = fallbackDt.toISOString().slice(0, 10);
+      }
+    }
     if (d.tags !== undefined) updates.tags = normalizeTags(d.tags);
     if (d.category !== undefined) updates.category = d.category;
     if (d.accent !== undefined) updates.accent = d.accent;

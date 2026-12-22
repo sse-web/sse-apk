@@ -100,7 +100,7 @@ function nextPhoto() {
     <!-- What's New & Fixes -->
     <section
       v-if="effectiveWhatsNew"
-      class="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] dark:bg-emerald-500/[0.06] p-4 sm:p-5"
+      class="min-w-0 max-w-full overflow-hidden rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] dark:bg-emerald-500/[0.06] p-4 sm:p-5"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <div class="flex items-center gap-2">

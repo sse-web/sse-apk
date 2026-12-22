@@ -14,7 +14,7 @@ const highlightedHtml = ref<Record<number, string>>({});
 const copiedIdx = ref<number | null>(null);
 
 interface MdBlock {
-  type: "code" | "heading" | "list" | "paragraph" | "quote";
+  type: "code" | "heading" | "list" | "olist" | "paragraph" | "quote";
   lang?: string;
   text?: string;
   level?: number;
@@ -33,11 +33,11 @@ function renderInline(raw: string): string {
   let out = escapeHtml(raw);
   out = out.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary underline underline-offset-2">$1</a>'
+    '<a href="$2" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary underline underline-offset-2 break-all [overflow-wrap:anywhere]">$1</a>'
   );
   out = out.replace(
     /`([^`]+)`/g,
-    '<code class="rounded bg-accented/70 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-highlighted">$1</code>'
+    '<code class="inline rounded bg-accented/70 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-highlighted break-all [overflow-wrap:anywhere] whitespace-normal">$1</code>'
   );
   out = out.replace(
     /\*\*([^*]+)\*\*/g,
@@ -56,9 +56,10 @@ const blocks = computed<MdBlock[]>(() => {
 
   while (i < lines.length) {
     const line = lines[i];
+    const trimmed = line.trim();
 
-    if (line.trim().startsWith("```")) {
-      const lang = line.trim().slice(3).trim().toLowerCase() || "text";
+    if (trimmed.startsWith("```")) {
+      const lang = trimmed.slice(3).trim().toLowerCase() || "text";
       const codeLines: string[] = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith("```")) {
@@ -70,14 +71,14 @@ const blocks = computed<MdBlock[]>(() => {
       continue;
     }
 
-    const hMatch = /^(#{1,4})\s+(.+)$/.exec(line.trim());
+    const hMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
     if (hMatch) {
       out.push({ type: "heading", level: hMatch[1].length, text: hMatch[2] });
       i++;
       continue;
     }
 
-    if (/^[-*+]\s+/.test(line.trim())) {
+    if (/^[-*+]\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
         items.push(lines[i].trim().replace(/^[-*+]\s+/, ""));
@@ -87,7 +88,17 @@ const blocks = computed<MdBlock[]>(() => {
       continue;
     }
 
-    if (line.trim().startsWith("> ")) {
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+        i++;
+      }
+      out.push({ type: "olist", items });
+      continue;
+    }
+
+    if (trimmed.startsWith("> ")) {
       const qLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith("> ")) {
         qLines.push(lines[i].trim().slice(2));
@@ -97,7 +108,7 @@ const blocks = computed<MdBlock[]>(() => {
       continue;
     }
 
-    if (!line.trim()) {
+    if (!trimmed || /^[-*_]{3,}$/.test(trimmed)) {
       i++;
       continue;
     }
@@ -109,6 +120,7 @@ const blocks = computed<MdBlock[]>(() => {
       !lines[i].trim().startsWith("```") &&
       !/^#{1,4}\s+/.test(lines[i].trim()) &&
       !/^[-*+]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
       !lines[i].trim().startsWith("> ")
     ) {
       pLines.push(lines[i].trim());
@@ -176,34 +188,47 @@ async function copyCode(text: string, idx: number) {
     {{ emptyText }}
   </div>
 
-  <div v-else class="space-y-3 text-xs leading-relaxed text-default sm:text-[13px]">
+  <div
+    v-else
+    class="min-w-0 max-w-full overflow-hidden space-y-3 text-xs leading-relaxed text-default sm:text-[13px] break-words [overflow-wrap:anywhere]"
+  >
     <template v-for="(block, idx) in blocks" :key="idx">
       <h3
         v-if="block.type === 'heading'"
         :class="[
-          'font-extrabold tracking-tight text-highlighted',
+          'font-extrabold tracking-tight text-highlighted break-words [overflow-wrap:anywhere]',
           block.level === 1 ? 'text-base' : block.level === 2 ? 'text-sm' : 'text-xs',
         ]"
         v-html="renderInline(block.text || '')"
       />
 
-      <ul v-else-if="block.type === 'list'" class="list-disc space-y-1 pl-5">
+      <ul v-else-if="block.type === 'list'" class="list-disc space-y-1.5 pl-5 min-w-0 max-w-full">
         <li
           v-for="(item, j) in block.items"
           :key="j"
+          class="min-w-0 break-words [overflow-wrap:anywhere]"
           v-html="renderInline(item)"
         />
       </ul>
 
+      <ol v-else-if="block.type === 'olist'" class="list-decimal space-y-1.5 pl-5 min-w-0 max-w-full">
+        <li
+          v-for="(item, j) in block.items"
+          :key="j"
+          class="min-w-0 break-words [overflow-wrap:anywhere]"
+          v-html="renderInline(item)"
+        />
+      </ol>
+
       <blockquote
         v-else-if="block.type === 'quote'"
-        class="border-l-2 border-primary/60 bg-muted/40 py-1.5 pl-3 text-muted"
+        class="border-l-2 border-primary/60 bg-muted/40 py-1.5 pl-3 pr-2 text-muted break-words [overflow-wrap:anywhere]"
         v-html="renderInline(block.text || '')"
       />
 
       <div
         v-else-if="block.type === 'code'"
-        class="overflow-hidden rounded-xl border border-default bg-elevated"
+        class="max-w-full overflow-hidden rounded-xl border border-default bg-elevated"
       >
         <div
           class="flex items-center justify-between border-b border-muted bg-muted/60 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted"
@@ -220,16 +245,20 @@ async function copyCode(text: string, idx: number) {
         </div>
         <div
           v-if="highlightedHtml[idx]"
-          class="sse-shiki-block"
+          class="sse-shiki-block max-w-full overflow-x-auto"
           v-html="highlightedHtml[idx]"
         />
         <pre
           v-else
-          class="overflow-x-auto p-3 font-mono text-xs text-default"
+          class="max-w-full overflow-x-auto p-3 font-mono text-xs text-default"
         ><code>{{ block.text }}</code></pre>
       </div>
 
-      <p v-else v-html="renderInline(block.text || '')" />
+      <p
+        v-else
+        class="min-w-0 break-words [overflow-wrap:anywhere]"
+        v-html="renderInline(block.text || '')"
+      />
     </template>
   </div>
 </template>

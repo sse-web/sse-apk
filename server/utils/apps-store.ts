@@ -128,6 +128,31 @@ export function normalizeTags(raw: unknown): string[] {
   return out;
 }
 
+export function cleanWhatsNewFromNotes(raw?: string | null): string {
+  const cleaned = (raw || "").replace(/\r\n/g, "\n").trim();
+  if (!cleaned) return "";
+  // Shorten long file paths inside backticks so mobile cards stay clean
+  return cleaned
+    .replace(/`[a-zA-Z0-9_./-]{28,}`/g, (m) => {
+      const inner = m.slice(1, -1);
+      const base = inner.split("/").pop() || inner;
+      return `\`${base}\``;
+    })
+    .slice(0, 6000);
+}
+
+export function pickLatestReleaseNotes(
+  releases: ReleaseBuildDTO[],
+  releaseNotes: Record<string, string>
+): string {
+  const latest =
+    releases.find((r) => r.isLatest && !r.isDeprecated) ||
+    releases.find((r) => !r.isDeprecated) ||
+    releases[0];
+  if (!latest) return "";
+  return cleanWhatsNewFromNotes(releaseNotes[latest.version] || latest.changelog || "");
+}
+
 export function sanitizeInlineSvg(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -455,7 +480,9 @@ export function serializeApkApp(
     name: String(doc.name || "SSE App").trim(),
     tagline: String(doc.tagline || "").trim(),
     description: String(doc.description || "").trim(),
-    whatsNew: String(doc.whatsNew || "").trim().slice(0, 6000),
+    whatsNew:
+      String(doc.whatsNew || "").trim().slice(0, 6000) ||
+      pickLatestReleaseNotes(releases, releaseNotes),
     packageName:
       typeof doc.packageName === "string" && doc.packageName.trim()
         ? doc.packageName.trim().slice(0, 120)
@@ -475,7 +502,9 @@ export function serializeApkApp(
     releasedAt:
       typeof doc.releasedAt === "string" && doc.releasedAt.trim()
         ? doc.releasedAt.trim().slice(0, 40)
-        : null,
+        : (doc.createdAt
+            ? new Date(doc.createdAt as string | Date).toISOString().slice(0, 10)
+            : new Date().toISOString().slice(0, 10)),
     tags: normalizeTags(doc.tags),
     category: String(doc.category || "SSE App").trim(),
     accent:
@@ -589,6 +618,9 @@ async function hydrateWithGitHubSync(
 
   return {
     ...app,
+    whatsNew:
+      app.whatsNew?.trim() ||
+      pickLatestReleaseNotes(mergedReleases, mergedNotes),
     releases: mergedReleases,
     releaseNotes: mergedNotes,
     availablePlatforms,

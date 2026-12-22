@@ -70,10 +70,11 @@ const packageName = ref("");
 const minAndroidVersion = ref("Android 8.0+");
 const developerName = ref("SSE World Labs");
 const contentRating = ref("Everyone");
-const releasedAt = ref("");
+const releasedAt = ref(new Date().toISOString().slice(0, 10));
 const tagsRaw = ref("");
 const descTab = ref<"write" | "preview">("write");
 const processingScreenshots = ref(false);
+const generatingWhatsNew = ref<"release" | "ai" | null>(null);
 const icon = ref("");
 const iconSvg = ref("");
 const logoMode = ref<"upload" | "url" | "svg">("upload");
@@ -237,7 +238,7 @@ watch(
       minAndroidVersion.value = found.minAndroidVersion || "Android 8.0+";
       developerName.value = found.developerName || "SSE World Labs";
       contentRating.value = found.contentRating || "Everyone";
-      releasedAt.value = found.releasedAt ? found.releasedAt.slice(0, 10) : "";
+      releasedAt.value = (found.releasedAt || found.createdAt || new Date().toISOString()).slice(0, 10);
       tagsRaw.value = (found.tags || []).join(", ");
       icon.value = found.icon || "";
       iconSvg.value = found.iconSvg || "";
@@ -581,6 +582,57 @@ async function handleScreenshotFilesChange(e: Event) {
     stepNotice.value = "Could not process one or more screenshot photos.";
   } finally {
     processingScreenshots.value = false;
+  }
+}
+
+async function generateWhatsNewHandler(mode: "release" | "ai") {
+  generatingWhatsNew.value = mode;
+  stepNotice.value = null;
+  try {
+    // Pick best available changelog from preview, releaseNotes, or manual releases
+    let latestVersion = "";
+    let latestChangelog = "";
+    const previewLatest = syncPreview.value?.builds?.find((b) => b.isLatest) || syncPreview.value?.builds?.[0];
+    if (previewLatest) {
+      latestVersion = previewLatest.version;
+      latestChangelog = syncPreview.value?.releaseNotes?.[previewLatest.version] || previewLatest.changelog || "";
+    }
+    if (!latestChangelog) {
+      const noteKeys = Object.keys(releaseNotes.value);
+      if (noteKeys.length > 0) {
+        latestVersion = latestVersion || noteKeys[0];
+        latestChangelog = releaseNotes.value[noteKeys[0]] || "";
+      }
+    }
+
+    const res = await $fetch<{ ok: boolean; whatsNew: string; source: string; version?: string | null }>(
+      "/api/admin/generate-whats-new",
+      {
+        method: "POST",
+        body: {
+          mode,
+          appName: name.value.trim() || "SSE App",
+          version: latestVersion,
+          changelog: latestChangelog,
+          description: description.value.trim() || tagline.value.trim(),
+          repo: normalizedSyncRepo.value || normalizeRepoText(githubUrl.value),
+        },
+      }
+    );
+    if (res?.whatsNew) {
+      whatsNew.value = res.whatsNew;
+      toast.add({
+        title: res.source === "ai" ? "Generated with AI" : "Filled from Latest Release",
+        description: res.version ? `Based on v${res.version}` : "Ready to review and publish.",
+        color: "success",
+        icon: "i-lucide-sparkles",
+      });
+    }
+  } catch (err: unknown) {
+    stepNotice.value =
+      err instanceof Error ? err.message : "Could not generate What's New notes.";
+  } finally {
+    generatingWhatsNew.value = null;
   }
 }
 
@@ -1130,14 +1182,38 @@ function updateReleaseNoteForDraft(val: string) {
         </div>
 
         <!-- What's New & Fixes -->
-        <div class="space-y-1.5">
-          <label class="block text-xs font-bold text-default">
-            What's New &amp; Fixes (highlighted on Store &amp; Android App)
-          </label>
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="block text-xs font-bold text-default">
+              What's New &amp; Fixes (auto-syncs from latest release if left blank)
+            </label>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-git-commit-horizontal"
+                :loading="generatingWhatsNew === 'release'"
+                :disabled="Boolean(generatingWhatsNew)"
+                label="From Release"
+                @click="generateWhatsNewHandler('release')"
+              />
+              <UButton
+                size="xs"
+                color="primary"
+                variant="soft"
+                icon="i-lucide-sparkles"
+                :loading="generatingWhatsNew === 'ai'"
+                :disabled="Boolean(generatingWhatsNew)"
+                label="Generate with AI"
+                @click="generateWhatsNewHandler('ai')"
+              />
+            </div>
+          </div>
           <UTextarea
             v-model="whatsNew"
-            :rows="3"
-            placeholder="- Faster APK downloads and smoother UI&#10;- Fixed dark mode contrast and icon rendering"
+            :rows="4"
+            placeholder="Leave blank to auto-fill from your latest GitHub release, or click 'Generate with AI'..."
             class="font-mono"
           />
         </div>
