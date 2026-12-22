@@ -317,7 +317,9 @@ const shortSha = computed(() => {
         </div>
 
         <!-- Latest Stable Section (Top Emerald 2px Bar — Exact Concept B Hero Card) -->
-        <section v-if="latestGroup" class="space-y-2.5">
+        <AppDetailsExtras :app="app" />
+
+          <section v-if="latestGroup" class="space-y-2.5">
           <div class="text-xs font-semibold text-highlighted">Latest Stable</div>
           <div
             class="overflow-hidden rounded-xl border border-default border-t-2 border-t-emerald-500 bg-elevated"

@@ -287,7 +287,9 @@ const primaryArchs = computed(() => {
         </div>
 
         <!-- Soft Purple-Tinted Latest Release Card -->
-        <section
+        <AppDetailsExtras :app="app" />
+
+          <section
           v-if="latestGroup"
           class="rounded-3xl border border-violet-500/30 bg-violet-500/[0.05] p-5 dark:bg-violet-500/[0.09]"
         >

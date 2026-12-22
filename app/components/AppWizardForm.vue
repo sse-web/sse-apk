@@ -65,7 +65,15 @@ const category = ref("SSE App");
 const accent = ref("#10b981");
 const tagline = ref("");
 const description = ref("");
+const whatsNew = ref("");
+const packageName = ref("");
+const minAndroidVersion = ref("Android 8.0+");
+const developerName = ref("SSE World Labs");
+const contentRating = ref("Everyone");
+const releasedAt = ref("");
+const tagsRaw = ref("");
 const descTab = ref<"write" | "preview">("write");
+const processingScreenshots = ref(false);
 const icon = ref("");
 const iconSvg = ref("");
 const logoMode = ref<"upload" | "url" | "svg">("upload");
@@ -80,6 +88,7 @@ const screenshots = ref<string[]>([]);
 const availablePlatforms = ref<PlatformId[]>(["android"]);
 const published = ref(true);
 const featured = ref(false);
+const recommended = ref(false);
 const sortOrder = ref(100);
 
 // Step 3A: Live GitHub Sync (All releases + Pre-releases enabled by default)
@@ -223,6 +232,13 @@ watch(
       accent.value = found.accent || "#10b981";
       tagline.value = found.tagline || "";
       description.value = found.description || "";
+      whatsNew.value = found.whatsNew || "";
+      packageName.value = found.packageName || "";
+      minAndroidVersion.value = found.minAndroidVersion || "Android 8.0+";
+      developerName.value = found.developerName || "SSE World Labs";
+      contentRating.value = found.contentRating || "Everyone";
+      releasedAt.value = found.releasedAt ? found.releasedAt.slice(0, 10) : "";
+      tagsRaw.value = (found.tags || []).join(", ");
       icon.value = found.icon || "";
       iconSvg.value = found.iconSvg || "";
       if (found.icon?.startsWith("data:image/")) {
@@ -246,6 +262,7 @@ watch(
           : ["android"];
       published.value = found.published;
       featured.value = found.featured;
+      recommended.value = Boolean(found.recommended);
       sortOrder.value = found.sortOrder ?? 100;
       releaseNotes.value = found.releaseNotes || {};
       deprecatedVersions.value = found.deprecatedVersions || [];
@@ -494,8 +511,8 @@ function addScreenshot() {
     stepNotice.value = "Screenshot URL must start with https:// or http://";
     return;
   }
-  if (screenshots.value.length >= 6) {
-    stepNotice.value = "Maximum 6 screenshots allowed.";
+  if (screenshots.value.length >= 8) {
+    stepNotice.value = "Maximum 8 screenshots allowed.";
     return;
   }
   if (!screenshots.value.includes(clean)) {
@@ -503,6 +520,68 @@ function addScreenshot() {
   }
   screenshotInput.value = "";
   stepNotice.value = null;
+}
+
+async function handleScreenshotFilesChange(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const files = Array.from(input.files || []);
+  input.value = "";
+  if (files.length === 0) return;
+
+  const remaining = Math.max(0, 8 - screenshots.value.length);
+  if (remaining === 0) {
+    stepNotice.value = "Maximum 8 app photos allowed. Remove one first.";
+    return;
+  }
+
+  processingScreenshots.value = true;
+  stepNotice.value = null;
+  try {
+    const added: string[] = [];
+    for (const file of files.slice(0, remaining)) {
+      if (!/^image\/(png|webp|jpeg|jpg)$/i.test(file.type)) continue;
+      if (file.size > 10 * 1024 * 1024) continue;
+
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Read error"));
+        reader.onload = () => {
+          const img = new window.Image();
+          img.onerror = () => reject(new Error("Image decode error"));
+          img.onload = () => {
+            const maxDim = 1080;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return reject(new Error("No canvas"));
+            ctx.drawImage(img, 0, 0, w, h);
+            let out = canvas.toDataURL("image/webp", 0.82);
+            if (!out.startsWith("data:image/webp")) {
+              out = canvas.toDataURL("image/jpeg", 0.82);
+            }
+            resolve(out);
+          };
+          img.src = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
+
+      if (dataUrl.length <= 920_000 && !screenshots.value.includes(dataUrl)) {
+        added.push(dataUrl);
+      }
+    }
+    if (added.length > 0) {
+      screenshots.value = [...screenshots.value, ...added].slice(0, 8);
+    }
+  } catch {
+    stepNotice.value = "Could not process one or more screenshot photos.";
+  } finally {
+    processingScreenshots.value = false;
+  }
 }
 
 function togglePlatform(plat: PlatformId) {
@@ -585,6 +664,13 @@ async function handlePublish() {
         name: name.value.trim(),
         tagline: tagline.value.trim(),
         description: description.value.trim(),
+        whatsNew: whatsNew.value.trim(),
+        packageName: packageName.value.trim(),
+        minAndroidVersion: minAndroidVersion.value.trim(),
+        developerName: developerName.value.trim() || "SSE World Labs",
+        contentRating: contentRating.value.trim() || "Everyone",
+        releasedAt: releasedAt.value.trim(),
+        tags: parseKeywords(tagsRaw.value),
         category: category.value.trim() || "SSE App",
         accent: accent.value.trim(),
         icon: icon.value.trim(),
@@ -614,6 +700,7 @@ async function handlePublish() {
         })),
         published: published.value,
         featured: featured.value,
+        recommended: recommended.value,
         sortOrder: Number(sortOrder.value) || 100,
       },
     });
@@ -1042,15 +1129,125 @@ function updateReleaseNoteForDraft(val: string) {
           </div>
         </div>
 
-        <!-- Screenshots -->
-        <div class="space-y-2">
+        <!-- What's New & Fixes -->
+        <div class="space-y-1.5">
           <label class="block text-xs font-bold text-default">
-            App Screenshots (optional, up to 6 URLs)
+            What's New &amp; Fixes (highlighted on Store &amp; Android App)
           </label>
+          <UTextarea
+            v-model="whatsNew"
+            :rows="3"
+            placeholder="- Faster APK downloads and smoother UI&#10;- Fixed dark mode contrast and icon rendering"
+            class="font-mono"
+          />
+        </div>
+
+        <!-- Play Store Details & Compatibility -->
+        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-default bg-muted/20 p-4 sm:grid-cols-3">
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-default">
+              Android Package ID
+            </label>
+            <UInput
+              v-model="packageName"
+              placeholder="sse.world.spectrum"
+              class="font-mono"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-default">
+              Min Android Version
+            </label>
+            <UInput
+              v-model="minAndroidVersion"
+              placeholder="Android 8.0+"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-default">
+              Initial Release Date
+            </label>
+            <UInput
+              v-model="releasedAt"
+              type="date"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-default">
+              Developer Name
+            </label>
+            <UInput
+              v-model="developerName"
+              placeholder="SSE World Labs"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-default">
+              Content Rating
+            </label>
+            <UInput
+              v-model="contentRating"
+              placeholder="Everyone"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-default">
+              Tags (comma separated)
+            </label>
+            <UInput
+              v-model="tagsRaw"
+              placeholder="AI, Offline, Utility"
+            />
+          </div>
+        </div>
+
+        <!-- Visibility & Recommended Badges -->
+        <div class="flex flex-wrap items-center gap-4 rounded-xl border border-default bg-muted/20 px-4 py-3">
+          <label class="flex items-center gap-2 text-xs font-bold text-default cursor-pointer">
+            <input v-model="recommended" type="checkbox" class="rounded accent-emerald-500" />
+            <span>Recommended (Editor's Choice)</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs font-bold text-default cursor-pointer">
+            <input v-model="featured" type="checkbox" class="rounded accent-emerald-500" />
+            <span>Featured Banner</span>
+          </label>
+        </div>
+
+        <!-- App Photos / Screenshots (Upload as Data String OR URL) -->
+        <div class="space-y-3 rounded-2xl border border-default bg-muted/20 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label class="block text-xs font-bold text-default">
+                App Photos &amp; Screenshots ({{ screenshots.length }}/8)
+              </label>
+              <p class="text-[11px] text-muted">
+                Upload photos directly (auto-converted to optimized data strings) or paste an image URL.
+              </p>
+            </div>
+            <label class="cursor-pointer">
+              <UButton
+                as="span"
+                size="xs"
+                color="primary"
+                variant="soft"
+                icon="i-lucide-image-plus"
+                :loading="processingScreenshots"
+                label="Upload Photos"
+              />
+              <input
+                type="file"
+                multiple
+                accept="image/png,image/webp,image/jpeg,.png,.webp,.jpg,.jpeg"
+                class="hidden"
+                @change="handleScreenshotFilesChange"
+              />
+            </label>
+          </div>
+
           <div class="flex gap-2">
             <UInput
               v-model="screenshotInput"
-              placeholder="https://.../screenshot.png"
+              placeholder="Or paste https://.../screenshot.png"
               class="flex-1 font-mono"
               @keydown.enter.prevent="addScreenshot"
             />
@@ -1058,27 +1255,33 @@ function updateReleaseNoteForDraft(val: string) {
               color="neutral"
               variant="outline"
               icon="i-lucide-plus"
-              label="Add"
+              label="Add URL"
               @click="addScreenshot"
             />
           </div>
-          <div v-if="screenshots.length > 0" class="flex flex-wrap gap-2">
-            <UBadge
-              v-for="(url, idx) in screenshots"
-              :key="url"
-              color="neutral"
-              variant="soft"
-              class="inline-flex items-center gap-1.5 font-mono"
+
+          <div v-if="screenshots.length > 0" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div
+              v-for="(imgSrc, idx) in screenshots"
+              :key="idx"
+              class="group relative rounded-xl overflow-hidden border border-default bg-zinc-950/60 aspect-[9/16] max-h-44"
             >
-              <span>Screenshot #{{ idx + 1 }}</span>
+              <img
+                :src="imgSrc"
+                :alt="`Screenshot ${idx + 1}`"
+                class="h-full w-full object-cover"
+              />
+              <span class="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-mono text-white">
+                {{ imgSrc.startsWith("data:image/") ? `~${Math.max(1, Math.round((imgSrc.length * 3) / 4 / 1024))} KB` : "URL" }}
+              </span>
               <button
                 type="button"
-                class="cursor-pointer text-error"
-                @click="screenshots = screenshots.filter((u) => u !== url)"
+                class="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white hover:bg-red-600"
+                @click="screenshots = screenshots.filter((_, i) => i !== idx)"
               >
-                <UIcon name="i-lucide-x" class="size-3" />
+                <UIcon name="i-lucide-x" class="size-3.5" />
               </button>
-            </UBadge>
+            </div>
           </div>
         </div>
       </UCard>

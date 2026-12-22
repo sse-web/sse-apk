@@ -80,6 +80,13 @@ export interface ApkAppDTO {
   name: string;
   tagline: string;
   description: string;
+  whatsNew: string;
+  packageName: string | null;
+  minAndroidVersion: string | null;
+  developerName: string;
+  contentRating: string;
+  releasedAt: string | null;
+  tags: string[];
   category: string;
   accent: string;
   icon: string | null;
@@ -98,6 +105,7 @@ export interface ApkAppDTO {
   deprecationReasons: Record<string, string>;
   releases: ReleaseBuildDTO[];
   featured: boolean;
+  recommended: boolean;
   published: boolean;
   totalDownloads: number;
   sortOrder: number;

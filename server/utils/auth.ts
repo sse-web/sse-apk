@@ -35,6 +35,15 @@ export function sanitizeNextPath(
   return trimmed;
 }
 
+export function sanitizeMobileRedirect(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (/^sse\.world\.store:\/\/[a-zA-Z0-9._/-]*$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function getAccountsBaseUrl(): string {
   return (
     normalizeUrl(process.env.SSE_ISSUER_URL) ||
@@ -66,7 +75,7 @@ export function getAppBaseUrl(event?: H3Event): string {
     normalizeUrl(process.env.NEXT_PUBLIC_APP_URL) ||
     normalizeUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL) ||
     normalizeUrl(process.env.VERCEL_URL) ||
-    "http://localhost:3000"
+    "https://sse-stores.vercel.app"
   );
 }
 
@@ -194,7 +203,13 @@ export function isApkAdmin(params: {
 }
 
 export function getSession(event: H3Event): StoredApkSession | null {
-  const raw = getCookie(event, SESSION_COOKIE);
+  let raw = getCookie(event, SESSION_COOKIE);
+  if (!raw) {
+    const authHeader = (getRequestHeader(event, "authorization") || "").trim();
+    if (/^Bearer\s+/i.test(authHeader)) {
+      raw = authHeader.replace(/^Bearer\s+/i, "").trim();
+    }
+  }
   if (!raw) return null;
   const parsed = decryptCookiePayload<StoredApkSession>(raw);
   if (!parsed?.user?.sub) return null;

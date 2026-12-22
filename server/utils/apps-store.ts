@@ -84,6 +84,50 @@ export function sanitizeIconUrl(raw: unknown): string | null {
   return null;
 }
 
+export function sanitizeScreenshot(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) && trimmed.length <= 2048) {
+    return trimmed;
+  }
+  if (
+    /^data:image\/(png|webp|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) &&
+    trimmed.length <= 950_000
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+export function sanitizeScreenshots(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = sanitizeScreenshot(item);
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
+      if (out.length >= 8) break;
+    }
+  }
+  return out;
+}
+
+export function normalizeTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item || "").trim().slice(0, 32);
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      out.push(clean);
+      if (out.length >= 12) break;
+    }
+  }
+  return out;
+}
+
 export function sanitizeInlineSvg(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -403,12 +447,7 @@ export function serializeApkApp(
     a === "Standard" ? -1 : b === "Standard" ? 1 : a.localeCompare(b)
   );
 
-  const screenshots = Array.isArray(doc.screenshots)
-    ? doc.screenshots
-        .map((s) => String(s || "").trim())
-        .filter((s) => /^https?:\/\//i.test(s))
-        .slice(0, 6)
-    : [];
+  const screenshots = sanitizeScreenshots(doc.screenshots);
 
   return {
     id: String(doc._id || doc.slug),
@@ -416,6 +455,28 @@ export function serializeApkApp(
     name: String(doc.name || "SSE App").trim(),
     tagline: String(doc.tagline || "").trim(),
     description: String(doc.description || "").trim(),
+    whatsNew: String(doc.whatsNew || "").trim().slice(0, 6000),
+    packageName:
+      typeof doc.packageName === "string" && doc.packageName.trim()
+        ? doc.packageName.trim().slice(0, 120)
+        : null,
+    minAndroidVersion:
+      typeof doc.minAndroidVersion === "string" && doc.minAndroidVersion.trim()
+        ? doc.minAndroidVersion.trim().slice(0, 60)
+        : null,
+    developerName:
+      typeof doc.developerName === "string" && doc.developerName.trim()
+        ? doc.developerName.trim().slice(0, 80)
+        : "SSE World Labs",
+    contentRating:
+      typeof doc.contentRating === "string" && doc.contentRating.trim()
+        ? doc.contentRating.trim().slice(0, 40)
+        : "Everyone",
+    releasedAt:
+      typeof doc.releasedAt === "string" && doc.releasedAt.trim()
+        ? doc.releasedAt.trim().slice(0, 40)
+        : null,
+    tags: normalizeTags(doc.tags),
     category: String(doc.category || "SSE App").trim(),
     accent:
       typeof doc.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(doc.accent)
@@ -446,6 +507,7 @@ export function serializeApkApp(
     deprecationReasons,
     releases,
     featured: Boolean(doc.featured),
+    recommended: Boolean(doc.recommended),
     published: doc.published !== false,
     totalDownloads: Number(doc.totalDownloads || 0),
     sortOrder: Number(doc.sortOrder ?? 100),

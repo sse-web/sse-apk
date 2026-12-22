@@ -54,6 +54,11 @@ const totalDownloads = computed(() =>
 const totalReleases = computed(() =>
   apps.value.reduce((acc, a) => acc + a.releases.length, 0)
 );
+
+const recommendedApps = computed(() => {
+  const recs = apps.value.filter((a) => a.recommended || a.featured);
+  return recs.length > 0 ? recs.slice(0, 6) : apps.value.slice(0, 4);
+});
 </script>
 
 <template>
@@ -339,7 +344,57 @@ const totalReleases = computed(() =>
       </button>
     </div>
 
-    <!-- Loading Skeletons -->
+        <!-- Recommended for You Showcase -->
+    <section
+      v-if="!search.trim() && activeCategory === 'all' && recommendedApps.length > 0"
+      class="space-y-3"
+    >
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <UIcon name="i-lucide-sparkles" class="size-4 text-emerald-500" />
+          <h2 class="text-sm font-extrabold tracking-tight text-highlighted uppercase">
+            Recommended for You
+          </h2>
+        </div>
+        <span class="text-xs text-muted">Curated SSE Apps</span>
+      </div>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <NuxtLink
+          v-for="rec in recommendedApps"
+          :key="`rec-${rec.slug}`"
+          :to="`/app/${rec.slug}`"
+          class="group flex items-center gap-3 rounded-2xl border border-default bg-elevated/80 p-3.5 transition hover:border-primary/50 hover:shadow-sm"
+        >
+          <AppIconBadge
+            :name="rec.name"
+            :accent="rec.accent"
+            :icon="rec.icon"
+            :icon-svg="rec.iconSvg"
+            size="md"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="truncate text-sm font-bold text-highlighted group-hover:text-primary">
+                {{ rec.name }}
+              </span>
+              <UBadge
+                v-if="rec.recommended"
+                color="primary"
+                variant="subtle"
+                size="xs"
+              >
+                Pick
+              </UBadge>
+            </div>
+            <p class="truncate text-xs text-muted mt-0.5">
+              {{ rec.tagline || rec.category }}
+            </p>
+          </div>
+        </NuxtLink>
+      </div>
+    </section>
+
+<!-- Loading Skeletons -->
     <div
       v-if="pending && apps.length === 0"
       class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"

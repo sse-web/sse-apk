@@ -330,7 +330,9 @@ const primaryArchs = computed(() => {
         </div>
 
         <!-- Elevated Latest Release Card (Strict Single Latest) -->
-        <section
+        <AppDetailsExtras :app="app" />
+
+          <section
           v-if="latestGroup"
           class="rounded-2xl bg-elevated p-5 ring-1 ring-default"
         >

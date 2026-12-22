@@ -14,8 +14,10 @@ import {
   normalizeDeprecationReasons,
   normalizeGitHubSyncConfig,
   normalizeReleaseNotesMap,
+  normalizeTags,
   sanitizeIconUrl,
   sanitizeInlineSvg,
+  sanitizeScreenshots,
   slugifyApp,
 } from "../../utils/apps-store";
 import { invalidateGitHubRepoCache } from "../../utils/github-sync";
@@ -83,6 +85,13 @@ const appBodySchema = z.object({
   slug: z.string().trim().max(64).optional(),
   tagline: z.string().trim().max(160).optional().default(""),
   description: z.string().trim().max(8000).optional().default(""),
+  whatsNew: z.string().trim().max(6000).optional().default(""),
+  packageName: z.string().trim().max(120).optional().or(z.literal("")),
+  minAndroidVersion: z.string().trim().max(60).optional().or(z.literal("")),
+  developerName: z.string().trim().max(80).optional().default("SSE World Labs"),
+  contentRating: z.string().trim().max(40).optional().default("Everyone"),
+  releasedAt: z.string().trim().max(40).optional().or(z.literal("")),
+  tags: z.array(z.string().trim().max(32)).max(12).optional().default([]),
   category: z.string().trim().min(1).max(40).optional().default("SSE App"),
   accent: z
     .string()
@@ -105,7 +114,22 @@ const appBodySchema = z.object({
   iconSvg: z.string().trim().max(12_000).optional().or(z.literal("")),
   websiteUrl: z.string().trim().url().optional().or(z.literal("")),
   githubUrl: z.string().trim().url().optional().or(z.literal("")),
-  screenshots: z.array(z.string().trim().url()).max(6).optional().default([]),
+  screenshots: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(950_000)
+        .refine(
+          (val) =>
+            /^https?:\/\//i.test(val) ||
+            /^data:image\/(png|webp|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(val),
+          { message: "Screenshot must be an https:// URL or an uploaded image data string." }
+        )
+    )
+    .max(8)
+    .optional()
+    .default([]),
   githubSync: githubSyncSchema,
   releaseNotes: z.record(z.string(), z.string().max(12_000)).optional(),
   deprecatedVersions: z.array(z.string().trim().max(40)).max(100).optional(),
@@ -117,6 +141,7 @@ const appBodySchema = z.object({
     .default([]),
   releases: z.array(releaseSchema).max(60).optional().default([]),
   featured: z.boolean().optional().default(false),
+  recommended: z.boolean().optional().default(false),
   published: z.boolean().optional().default(true),
   sortOrder: z.number().int().min(1).max(999).optional().default(100),
 });
@@ -228,6 +253,13 @@ export default defineEventHandler(async (event) => {
       name: d.name,
       tagline: d.tagline,
       description: d.description,
+      whatsNew: d.whatsNew || "",
+      packageName: d.packageName?.trim() || null,
+      minAndroidVersion: d.minAndroidVersion?.trim() || null,
+      developerName: d.developerName?.trim() || "SSE World Labs",
+      contentRating: d.contentRating?.trim() || "Everyone",
+      releasedAt: d.releasedAt?.trim() || null,
+      tags: normalizeTags(d.tags),
       category: d.category,
       accent: d.accent,
       icon: sanitizeIconUrl(d.icon),
@@ -236,7 +268,7 @@ export default defineEventHandler(async (event) => {
       githubUrl:
         d.githubUrl ||
         (normalizedSync ? `https://github.com/${normalizedSync.repo}` : null),
-      screenshots: d.screenshots,
+      screenshots: sanitizeScreenshots(d.screenshots),
       githubSync: normalizedSync,
       releaseNotes,
       deprecatedVersions: normalizeDeprecatedVersions(d.deprecatedVersions || []),
@@ -248,6 +280,7 @@ export default defineEventHandler(async (event) => {
       availablePlatforms: platforms.length > 0 ? platforms : ["android"],
       releases: manualReleases,
       featured: d.featured,
+      recommended: d.recommended,
       published: d.published,
       totalDownloads: 0,
       sortOrder: d.sortOrder,
@@ -289,14 +322,22 @@ export default defineEventHandler(async (event) => {
     if (d.name !== undefined) updates.name = d.name;
     if (d.tagline !== undefined) updates.tagline = d.tagline;
     if (d.description !== undefined) updates.description = d.description;
+    if (d.whatsNew !== undefined) updates.whatsNew = d.whatsNew;
+    if (d.packageName !== undefined) updates.packageName = d.packageName?.trim() || null;
+    if (d.minAndroidVersion !== undefined) updates.minAndroidVersion = d.minAndroidVersion?.trim() || null;
+    if (d.developerName !== undefined) updates.developerName = d.developerName?.trim() || "SSE World Labs";
+    if (d.contentRating !== undefined) updates.contentRating = d.contentRating?.trim() || "Everyone";
+    if (d.releasedAt !== undefined) updates.releasedAt = d.releasedAt?.trim() || null;
+    if (d.tags !== undefined) updates.tags = normalizeTags(d.tags);
     if (d.category !== undefined) updates.category = d.category;
     if (d.accent !== undefined) updates.accent = d.accent;
     if (d.icon !== undefined) updates.icon = sanitizeIconUrl(d.icon);
     if (d.iconSvg !== undefined) updates.iconSvg = sanitizeInlineSvg(d.iconSvg);
     if (d.websiteUrl !== undefined) updates.websiteUrl = d.websiteUrl || null;
     if (d.githubUrl !== undefined) updates.githubUrl = d.githubUrl || null;
-    if (d.screenshots !== undefined) updates.screenshots = d.screenshots;
+    if (d.screenshots !== undefined) updates.screenshots = sanitizeScreenshots(d.screenshots);
     if (d.featured !== undefined) updates.featured = d.featured;
+    if (d.recommended !== undefined) updates.recommended = d.recommended;
     if (d.published !== undefined) updates.published = d.published;
     if (d.sortOrder !== undefined) updates.sortOrder = d.sortOrder;
 

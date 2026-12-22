@@ -8,6 +8,7 @@ import {
   getAppBaseUrl,
   getCookieSecurityOptions,
   getOAuthClientId,
+  sanitizeMobileRedirect,
   sanitizeNextPath,
 } from "../../utils/auth";
 
@@ -15,9 +16,21 @@ export default defineEventHandler((event) => {
   const appBase = getAppBaseUrl(event);
   const query = getQuery(event);
   const nextPath = sanitizeNextPath(String(query.next || ""), "/");
+  const mobileRedirect =
+    String(query.mobile || "") === "1"
+      ? sanitizeMobileRedirect(String(query.redirect || "sse.world.store://auth"))
+      : sanitizeMobileRedirect(String(query.redirect || ""));
 
   const clientId = getOAuthClientId();
   if (!clientId) {
+    if (mobileRedirect) {
+      return sendRedirect(
+        event,
+        `${mobileRedirect}?error=${encodeURIComponent(
+          "SSE_CLIENT_ID is not configured on SSE Store."
+        )}`
+      );
+    }
     return sendRedirect(
       event,
       `${appBase}/sign-in?error=${encodeURIComponent(
@@ -48,6 +61,7 @@ export default defineEventHandler((event) => {
     verifier,
     nextPath,
     redirectUri,
+    mobileRedirect,
     createdAt: Date.now(),
   });
 

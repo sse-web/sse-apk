@@ -20,6 +20,7 @@ import {
   getOAuthClientSecret,
   getSession,
   isApkAdmin,
+  sanitizeMobileRedirect,
   sanitizeNextPath,
   type StoredApkSession,
 } from "../../../utils/auth";
@@ -29,12 +30,14 @@ interface OAuthStatePayload {
   verifier: string;
   nextPath: string;
   redirectUri?: string;
+  mobileRedirect?: string | null;
   createdAt: number;
 }
 
 interface CompletedCallback {
   cookieValue: string;
   nextPath: string;
+  mobileRedirect?: string | null;
   expiresAt: number;
 }
 
@@ -128,6 +131,13 @@ function finishSuccess(event: H3Event, done: CompletedCallback) {
     done.cookieValue,
     getCookieSecurityOptions(60 * 60 * 24 * 30, event)
   );
+  const mobile = sanitizeMobileRedirect(done.mobileRedirect);
+  if (mobile) {
+    return sendRedirect(
+      event,
+      `${mobile}?token=${encodeURIComponent(done.cookieValue)}`
+    );
+  }
   return sendRedirect(
     event,
     `${appBase}${sanitizeNextPath(done.nextPath, "/")}`
@@ -141,9 +151,21 @@ export default defineEventHandler(async (event) => {
   const state = query.state ? String(query.state) : null;
   const oauthError = query.error ? String(query.error) : null;
 
+  const rawState = getCookie(event, OAUTH_STATE_COOKIE);
+  const saved = rawState
+    ? decryptCookiePayload<OAuthStatePayload>(rawState)
+    : null;
+  const mobileRedirect = sanitizeMobileRedirect(saved?.mobileRedirect);
+
   const fail = (msg: string) => {
     setHeader(event, "Cache-Control", "private, no-store");
     deleteCookie(event, OAUTH_STATE_COOKIE, { path: "/" });
+    if (mobileRedirect) {
+      return sendRedirect(
+        event,
+        `${mobileRedirect}?error=${encodeURIComponent(msg)}`
+      );
+    }
     return sendRedirect(
       event,
       `${appBase}/sign-in?error=${encodeURIComponent(msg)}`
@@ -152,7 +174,7 @@ export default defineEventHandler(async (event) => {
 
   if (oauthError) {
     const existing = getSession(event);
-    if (existing) return sendRedirect(event, `${appBase}/`);
+    if (existing && !mobileRedirect) return sendRedirect(event, `${appBase}/`);
     return fail(
       query.error_description
         ? String(query.error_description)
@@ -172,14 +194,9 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const rawState = getCookie(event, OAUTH_STATE_COOKIE);
-  const saved = rawState
-    ? decryptCookiePayload<OAuthStatePayload>(rawState)
-    : null;
-
   if (!code || !state || !saved || saved.state !== state) {
     const existing = getSession(event);
-    if (existing) {
+    if (existing && !mobileRedirect) {
       deleteCookie(event, OAUTH_STATE_COOKIE, { path: "/" });
       return sendRedirect(
         event,
@@ -239,7 +256,7 @@ export default defineEventHandler(async (event) => {
 
     if (!attempt.ok || !attempt.data?.access_token) {
       const existing = getSession(event);
-      if (existing) {
+      if (existing && !mobileRedirect) {
         deleteCookie(event, OAUTH_STATE_COOKIE, { path: "/" });
         return sendRedirect(
           event,
@@ -328,6 +345,7 @@ export default defineEventHandler(async (event) => {
     const done: CompletedCallback = {
       cookieValue: encryptCookiePayload(sessionPayload),
       nextPath: saved.nextPath,
+      mobileRedirect,
       expiresAt: Date.now() + 90_000,
     };
     getCompletedMap().set(code, done);
@@ -335,7 +353,7 @@ export default defineEventHandler(async (event) => {
     return finishSuccess(event, done);
   } catch {
     const existing = getSession(event);
-    if (existing) {
+    if (existing && !mobileRedirect) {
       return sendRedirect(
         event,
         `${appBase}${sanitizeNextPath(saved.nextPath, "/")}`
