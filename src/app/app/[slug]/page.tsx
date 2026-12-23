@@ -5,14 +5,13 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
-  Archive,
   ArrowLeft,
+  BadgeCheck,
   Ban,
-  Building2,
-  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   Download,
@@ -20,10 +19,12 @@ import {
   ExternalLink,
   FileText,
   FlaskConical,
+  Github,
+  History,
+  Images,
   Info,
-  Layers,
+  LayoutGrid,
   Lock,
-  Package,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -31,7 +32,6 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
-  Smartphone,
   Sparkles,
   Tag,
   X,
@@ -65,6 +65,17 @@ interface VersionGroup {
   deprecationReason: string | null;
   notes: string;
   files: ReleaseBuildDTO[];
+}
+
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 function AppDetailInner() {
@@ -430,7 +441,6 @@ function AppDetailInner() {
     for (const rel of app.releases) {
       if (rel.isDeprecated) continue;
       if (selectedEdition !== "all" && rel.edition !== selectedEdition) continue;
-      // Prefer files matching the latest version; if a platform only has an older build, still show its newest build
       const list = byPlatform.get(rel.platform) || [];
       list.push(rel);
       byPlatform.set(rel.platform, list);
@@ -480,13 +490,21 @@ function AppDetailInner() {
       if (a.isCurrentDevice !== b.isCurrentDevice) {
         return a.isCurrentDevice ? -1 : 1;
       }
-      if (a.platform === activePlatformForPrimary && b.platform !== activePlatformForPrimary) {
+      if (
+        a.platform === activePlatformForPrimary &&
+        b.platform !== activePlatformForPrimary
+      ) {
         return -1;
       }
-      if (b.platform === activePlatformForPrimary && a.platform !== activePlatformForPrimary) {
+      if (
+        b.platform === activePlatformForPrimary &&
+        a.platform !== activePlatformForPrimary
+      ) {
         return 1;
       }
-      return defaultOrder.indexOf(a.platform) - defaultOrder.indexOf(b.platform);
+      return (
+        defaultOrder.indexOf(a.platform) - defaultOrder.indexOf(b.platform)
+      );
     });
 
     return entries;
@@ -548,10 +566,16 @@ function AppDetailInner() {
     for (const g of groups) {
       g.files.sort((a, b) => {
         if (a.isDeprecated !== b.isDeprecated) return a.isDeprecated ? 1 : -1;
-        if (a.platform === activePlatformForPrimary && b.platform !== activePlatformForPrimary) {
+        if (
+          a.platform === activePlatformForPrimary &&
+          b.platform !== activePlatformForPrimary
+        ) {
           return -1;
         }
-        if (b.platform === activePlatformForPrimary && a.platform !== activePlatformForPrimary) {
+        if (
+          b.platform === activePlatformForPrimary &&
+          a.platform !== activePlatformForPrimary
+        ) {
           return 1;
         }
         return a.fileName.localeCompare(b.fileName);
@@ -835,8 +859,16 @@ function AppDetailInner() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="apk-card h-10 w-40 animate-pulse rounded-xl" />
-        <div className="apk-card h-72 animate-pulse rounded-3xl" />
+        <div className="apk-card h-6 w-48 animate-pulse rounded-xl" />
+        <div className="flex items-center gap-4">
+          <div className="apk-card h-16 w-16 animate-pulse rounded-2xl" />
+          <div className="space-y-2">
+            <div className="apk-card h-6 w-40 animate-pulse rounded-xl" />
+            <div className="apk-card h-4 w-56 animate-pulse rounded-xl" />
+          </div>
+        </div>
+        <div className="apk-card h-12 animate-pulse rounded-2xl" />
+        <div className="apk-card h-20 animate-pulse rounded-2xl" />
       </div>
     );
   }
@@ -851,7 +883,7 @@ function AppDetailInner() {
           className="apk-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to SSE APK
+          Back to Store
         </Link>
       </div>
     );
@@ -867,72 +899,55 @@ function AppDetailInner() {
         )}?os=${encodeURIComponent(activePlatformForPrimary)}`
       : `https://sse-stores.vercel.app/app/${encodeURIComponent(app.slug)}`;
 
+  const latestActiveBuildCount = latestGroup
+    ? latestGroup.files.filter((f) => !f.isDeprecated).length
+    : primaryLatestVariants.length;
+
   return (
-    <div className="space-y-6">
-      {/* Top Action Row */}
+    <div className="mx-auto max-w-4xl space-y-5">
+      {/* Breadcrumb + Admin/Owner quick actions */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link
-          href="/"
-          className="apk-link inline-flex items-center gap-1.5 text-xs font-bold"
+        <nav
+          aria-label="Breadcrumb"
+          className="apk-text-muted flex min-w-0 items-center gap-1.5 text-xs font-semibold"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          All SSE APK Downloads
-        </Link>
+          <Link href="/" className="hover:apk-text-primary transition">
+            Store
+          </Link>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+          <span className="truncate">{app.category}</span>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+          <span className="apk-text-primary truncate font-bold">
+            {app.name}
+          </span>
+        </nav>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setQrOpen(true)}
-            className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
-          >
-            <QrCode className="apk-accent-emerald h-3.5 w-3.5" />
-            <span>QR Code</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void shareLink()}
-            className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="apk-accent-emerald h-3.5 w-3.5" />
-                <span className="apk-accent-emerald">Copied</span>
-              </>
-            ) : (
-              <>
-                <Share2 className="h-3.5 w-3.5" />
-                <span>Share</span>
-              </>
+        {canManage && (
+          <div className="flex items-center gap-1.5">
+            {app.githubSync?.enabled && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void handleAdminSyncNow()}
+                className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`apk-accent-cyan h-3.5 w-3.5 ${
+                    syncing ? "animate-spin" : ""
+                  }`}
+                />
+                <span>{syncing ? "Syncing..." : "Sync"}</span>
+              </button>
             )}
-          </button>
-
-          {canManage && app.githubSync?.enabled && (
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={() => void handleAdminSyncNow()}
-              className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`apk-accent-cyan h-3.5 w-3.5 ${
-                  syncing ? "animate-spin" : ""
-                }`}
-              />
-              <span>{syncing ? "Syncing..." : "Sync GitHub"}</span>
-            </button>
-          )}
-
-          {canManage && (
             <Link
               href={`/app/${encodeURIComponent(app.slug)}/edit`}
-              className="apk-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+              className="apk-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold"
             >
               <Edit3 className="apk-accent-sky h-3.5 w-3.5" />
-              Edit App
+              <span>Edit</span>
             </Link>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Pending / Rejected Approval Status Banner */}
@@ -990,202 +1005,207 @@ function AppDetailInner() {
         </div>
       )}
 
-      {/* App Hero Header + Smart Primary Download Box */}
-      <section className="apk-hero space-y-5 rounded-3xl p-6 sm:p-8">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
-          <div className="flex min-w-0 items-start gap-4">
-            <AppIconBadge
-              name={app.name}
-              accent={app.accent}
-              icon={app.icon}
-              iconSvg={app.iconSvg}
-              size="lg"
-            />
-            <div className="min-w-0 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="apk-text-primary text-2xl font-black tracking-tight sm:text-3xl">
-                  {app.name}
-                </h1>
-                <span className="apk-badge-latest rounded-full px-2.5 py-0.5 text-[11px] font-bold">
-                  {app.category}
-                </span>
-                {app.githubSync?.enabled && (
-                  <span className="apk-badge-live inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold">
-                    <RefreshCw className="h-3 w-3" />
-                    Auto-Fetched Live
-                  </span>
-                )}
-              </div>
+      {/* Clean Play-Store Style App Header (No Heavy Hero Card Box) */}
+      <section className="space-y-4">
+        <div className="flex items-start gap-4">
+          <AppIconBadge
+            name={app.name}
+            accent={app.accent}
+            icon={app.icon}
+            iconSvg={app.iconSvg}
+            size="lg"
+          />
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Link
-                  href={`/org/${encodeURIComponent(orgSlug)}`}
-                  className="apk-accent-emerald inline-flex items-center gap-1.5 font-extrabold hover:underline"
-                >
-                  <Building2 className="h-3.5 w-3.5" />
-                  {devName}
-                </Link>
-                <span className="apk-text-muted">·</span>
-                <span className="apk-text-muted font-mono font-semibold">
-                  {app.totalDownloads} downloads
-                </span>
-              </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 className="apk-text-primary text-2xl font-black tracking-tight sm:text-3xl">
+              {app.name}
+            </h1>
 
-              {app.tagline && (
-                <p className="apk-text-secondary max-w-2xl text-xs font-semibold sm:text-sm">
-                  {app.tagline}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs">
-                {app.websiteUrl && (
-                  <a
-                    href={app.websiteUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="apk-link inline-flex items-center gap-1 font-bold"
-                  >
-                    Website
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-                {app.githubUrl && (
-                  <a
-                    href={app.githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="apk-text-secondary inline-flex items-center gap-1 font-bold hover:underline"
-                  >
-                    GitHub
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {primaryBuild ? (
-            <div className="apk-card-elevated flex w-full flex-col gap-2.5 rounded-2xl p-4 lg:w-80 lg:shrink-0">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="apk-text-primary inline-flex items-center gap-1.5 font-extrabold">
-                  <span style={{ color: activeMeta.accent }}>
-                    <PlatformIcon
-                      platform={activePlatformForPrimary}
-                      className="h-3.5 w-3.5"
-                    />
-                  </span>
-                  {activeMeta.label}
-                </span>
-                <span className="apk-badge-latest rounded-md px-1.5 py-0.5 font-mono text-[10px] font-extrabold">
-                  {primaryBuild.isLatest
-                    ? "Latest"
-                    : primaryBuild.isPrerelease
-                      ? "Pre"
-                      : "Build"}{" "}
-                  · v{primaryBuild.version}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handlePrimaryDownloadClick}
-                className="apk-btn-primary inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-extrabold"
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+              <Link
+                href={`/org/${encodeURIComponent(orgSlug)}`}
+                className="apk-accent-emerald font-bold hover:underline"
               >
-                {user ? (
-                  <Download className="h-4 w-4" />
-                ) : (
-                  <Lock className="h-4 w-4" />
-                )}
+                {devName}
+              </Link>
+              <span className="apk-text-muted">·</span>
+              <span className="apk-text-secondary">{app.category}</span>
+              <span className="apk-text-muted">·</span>
+              <span className="apk-accent-emerald inline-flex items-center gap-1 font-bold">
+                <BadgeCheck className="h-3.5 w-3.5" />
+                Verified
+              </span>
+            </div>
+
+            {app.tagline && (
+              <p className="apk-text-secondary pt-0.5 text-xs leading-relaxed sm:text-sm">
+                {app.tagline}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Primary Download CTA + Square QR & Share Action Buttons */}
+        <div className="flex items-center gap-2.5">
+          {primaryBuild ? (
+            <button
+              type="button"
+              onClick={handlePrimaryDownloadClick}
+              className="apk-btn-primary inline-flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 text-sm font-extrabold"
+            >
+              <span>
                 {primaryLatestVariants.length > 1
                   ? `Download v${primaryBuild.version} (${primaryLatestVariants.length} builds)`
-                  : user
-                    ? `Download for ${activeMeta.shortLabel} (${formatExtLabel(
-                        primaryBuild.fileFormat
-                      )})`
-                    : `Sign in to Download (${formatExtLabel(
+                  : latestActiveBuildCount > 1
+                    ? `Download v${primaryBuild.version} (${latestActiveBuildCount} builds)`
+                    : `Download v${primaryBuild.version} (${formatExtLabel(
                         primaryBuild.fileFormat
                       )})`}
-                {primaryLatestVariants.length > 1 && (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-
-              <div className="apk-text-muted flex items-center justify-between gap-2 font-mono text-[10px]">
-                <span className="truncate">
-                  {primaryLatestVariants.length > 1
-                    ? primaryLatestVariants
-                        .map((v) => v.edition || v.fileName)
-                        .join(" · ")
-                    : primaryBuild.fileName}
-                </span>
-                <span className="shrink-0 font-bold">
-                  {primaryBuild.fileSize}
-                </span>
-              </div>
-            </div>
+              </span>
+              {primaryLatestVariants.length > 1 ? (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              ) : (
+                <Download className="h-4 w-4 shrink-0" />
+              )}
+            </button>
           ) : (
-            <div className="apk-badge-deprecated flex w-full flex-col gap-1.5 rounded-2xl p-4 text-xs lg:w-80 lg:shrink-0">
-              <div className="flex items-center gap-1.5 font-extrabold">
-                <Ban className="h-4 w-4" />
-                No Active Downloadable Build
-              </div>
-              <p className="text-[11px] opacity-90">
-                All builds for {activeMeta.label} are currently deprecated or
-                unavailable.
-              </p>
+            <div className="apk-badge-deprecated inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-xs font-extrabold">
+              <Ban className="h-4 w-4" />
+              <span>No Active Build for {activeMeta.shortLabel}</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            aria-label="Show QR Code"
+            title="Show QR Code"
+            className="apk-card apk-text-primary inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl transition hover:border-emerald-500/50"
+          >
+            <QrCode className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void shareLink()}
+            aria-label="Share App Link"
+            title={copiedLink ? "Link Copied" : "Share App Link"}
+            className="apk-card apk-text-primary inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl transition hover:border-emerald-500/50"
+          >
+            {copiedLink ? (
+              <Check className="apk-accent-emerald h-5 w-5" />
+            ) : (
+              <Share2 className="h-5 w-5" />
+            )}
+          </button>
+        </div>
+
+        {/* 4-Column Stats Bar */}
+        <div className="apk-card apk-divider grid grid-cols-4 divide-x rounded-2xl py-3.5 text-center">
+          <div className="flex flex-col items-center justify-center px-2">
+            <span className="apk-text-primary text-sm font-black sm:text-base">
+              {app.totalDownloads}
+            </span>
+            <span className="apk-text-muted mt-0.5 text-[11px] font-medium">
+              Downloads
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center justify-center px-2">
+            <span className="apk-accent-emerald flex h-5 items-center justify-center">
+              <PlatformIcon
+                platform={activePlatformForPrimary}
+                className="h-4 w-4"
+              />
+            </span>
+            <span className="apk-text-muted mt-0.5 text-[11px] font-medium">
+              {app.availablePlatforms.length > 1
+                ? `${app.availablePlatforms.length} OS`
+                : activeMeta.shortLabel}
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center justify-center px-2">
+            <span className="apk-text-primary text-sm font-black sm:text-base">
+              {allVersionGroups.length}
+            </span>
+            <span className="apk-text-muted mt-0.5 text-[11px] font-medium">
+              Releases
+            </span>
+          </div>
+
+          {app.githubUrl ? (
+            <a
+              href={app.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex flex-col items-center justify-center px-2 transition hover:opacity-80"
+            >
+              <span className="apk-text-primary flex h-5 items-center justify-center">
+                <Github className="h-4 w-4" />
+              </span>
+              <span className="apk-text-muted mt-0.5 text-[11px] font-medium">
+                GitHub
+              </span>
+            </a>
+          ) : (
+            <div className="flex flex-col items-center justify-center px-2">
+              <span className="apk-accent-emerald flex h-5 items-center justify-center">
+                <ShieldCheck className="h-4 w-4" />
+              </span>
+              <span className="apk-text-muted mt-0.5 text-[11px] font-medium">
+                Verified
+              </span>
             </div>
           )}
         </div>
       </section>
 
-      {/* 3-Tab Segmented Bar: Details | Download | Versions */}
-      <div className="apk-card grid grid-cols-3 gap-1.5 rounded-2xl p-1.5">
-        {(
-          [
-            { id: "details", label: "Details", icon: Info },
-            { id: "download", label: "Download", icon: Download },
-            {
-              id: "versions",
-              label: `Versions (${allVersionGroups.length})`,
-              shortLabel: "Versions",
-              icon: Archive,
-            },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = mainTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMainTab(tab.id)}
-              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-extrabold transition ${
-                active ? "apk-btn-primary" : "apk-text-secondary hover:bg-emerald-500/10"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">{tab.label}</span>
-              <span className="sm:hidden">
-                {"shortLabel" in tab ? tab.shortLabel : tab.label}
-              </span>
-            </button>
-          );
-        })}
+      {/* Sticky 3-Tab Segmented Pill Bar: Details | Download | Versions */}
+      <div className="sticky top-[68px] z-20">
+        <div className="apk-card grid grid-cols-3 gap-1 rounded-2xl p-1.5 backdrop-blur-xl">
+          {(
+            [
+              { id: "details", label: "Details", icon: LayoutGrid },
+              { id: "download", label: "Download", icon: Download },
+              { id: "versions", label: "Versions", icon: History },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = mainTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMainTab(tab.id)}
+                className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-extrabold transition ${
+                  active
+                    ? "apk-btn-primary"
+                    : "apk-text-secondary hover:bg-emerald-500/10"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* ================================================================= */}
       {/* TAB 1: DETAILS                                                    */}
       {/* ================================================================= */}
       {mainTab === "details" && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           {/* Screenshots Gallery */}
           {app.screenshots && app.screenshots.length > 0 && (
-            <section className="apk-card space-y-3 rounded-3xl p-5 sm:p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="apk-text-primary text-sm font-black">
+            <section className="apk-card space-y-3 rounded-3xl p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="apk-text-primary inline-flex items-center gap-2 text-sm font-black">
+                  <Images className="apk-accent-emerald h-4 w-4" />
                   App Screenshots
                 </h2>
-                <span className="apk-text-muted text-[11px] font-semibold">
+                <span className="apk-text-muted text-[11px] font-medium">
                   {app.screenshots.length} photo
                   {app.screenshots.length === 1 ? "" : "s"} · Tap to expand
                 </span>
@@ -1196,7 +1216,7 @@ function AppDetailInner() {
                     key={`${idx}-${url.slice(0, 32)}`}
                     type="button"
                     onClick={() => setLightboxImg(url)}
-                    className="apk-inset h-48 shrink-0 cursor-pointer overflow-hidden rounded-2xl transition hover:border-emerald-500"
+                    className="apk-inset h-52 shrink-0 cursor-pointer overflow-hidden rounded-2xl transition hover:border-emerald-500"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -1212,7 +1232,7 @@ function AppDetailInner() {
 
           {/* What's New Card */}
           {app.whatsNew && (
-            <section className="apk-card space-y-3 rounded-3xl p-5 sm:p-6">
+            <section className="apk-card space-y-3 rounded-3xl p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="apk-text-primary inline-flex items-center gap-2 text-sm font-black">
                   <Sparkles className="apk-accent-emerald h-4 w-4" />
@@ -1230,7 +1250,7 @@ function AppDetailInner() {
 
           {/* About / Full Description */}
           {app.description && (
-            <section className="apk-card space-y-3 rounded-3xl p-5 sm:p-6">
+            <section className="apk-card space-y-3 rounded-3xl p-5">
               <h2 className="apk-text-primary inline-flex items-center gap-2 text-sm font-black">
                 <FileText className="apk-accent-emerald h-4 w-4" />
                 About {app.name}
@@ -1239,92 +1259,117 @@ function AppDetailInner() {
             </section>
           )}
 
-          {/* App Information Metadata Grid */}
-          <section className="apk-card space-y-4 rounded-3xl p-5 sm:p-6">
-            <h2 className="apk-text-primary text-sm font-black">
-              App Information
+          {/* App Info & Compatibility (2-col mobile / 3-col desktop tiles) */}
+          <section className="apk-card space-y-4 rounded-3xl p-5">
+            <h2 className="apk-text-primary inline-flex items-center gap-2 text-sm font-black">
+              <Info className="apk-accent-emerald h-4 w-4" />
+              App Info &amp; Compatibility
             </h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               <div className="apk-inset rounded-2xl p-3.5">
-                <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                  <Building2 className="h-3.5 w-3.5" />
-                  Developer Organization
+                <div className="apk-text-muted text-[11px] font-medium">
+                  Released On
+                </div>
+                <div className="apk-text-primary mt-1 text-xs font-extrabold sm:text-sm">
+                  {formatShortDate(app.releasedAt || app.createdAt)}
+                </div>
+              </div>
+
+              <div className="apk-inset rounded-2xl p-3.5">
+                <div className="apk-text-muted text-[11px] font-medium">
+                  Last Updated
+                </div>
+                <div className="apk-text-primary mt-1 text-xs font-extrabold sm:text-sm">
+                  {formatShortDate(latestGroup?.createdAt || app.updatedAt)}
+                </div>
+              </div>
+
+              <div className="apk-inset rounded-2xl p-3.5">
+                <div className="apk-text-muted text-[11px] font-medium">
+                  {app.minAndroidVersion ? "Min Android" : "Platforms"}
+                </div>
+                <div className="apk-text-primary mt-1 truncate text-xs font-extrabold sm:text-sm">
+                  {app.minAndroidVersion ||
+                    app.availablePlatforms
+                      .map((p) => PLATFORM_MAP[p].shortLabel)
+                      .join(", ")}
+                </div>
+              </div>
+
+              <div className="apk-inset rounded-2xl p-3.5">
+                <div className="apk-text-muted text-[11px] font-medium">
+                  Developer
                 </div>
                 <Link
                   href={`/org/${encodeURIComponent(orgSlug)}`}
-                  className="apk-accent-emerald mt-1 inline-flex items-center gap-1 text-xs font-extrabold hover:underline"
+                  className="apk-text-primary hover:apk-accent-emerald mt-1 block truncate text-xs font-extrabold transition sm:text-sm"
+                  title={devName}
                 >
                   {devName}
-                  <ExternalLink className="h-3 w-3" />
                 </Link>
               </div>
 
-              {app.packageName && (
-                <div className="apk-inset rounded-2xl p-3.5">
-                  <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                    <Package className="h-3.5 w-3.5" />
-                    Android Package ID
-                  </div>
-                  <div className="apk-text-primary mt-1 break-all font-mono text-xs font-bold">
-                    {app.packageName}
-                  </div>
-                </div>
-              )}
-
-              {app.minAndroidVersion && (
-                <div className="apk-inset rounded-2xl p-3.5">
-                  <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                    <Smartphone className="h-3.5 w-3.5" />
-                    Min Android Version
-                  </div>
-                  <div className="apk-text-primary mt-1 text-xs font-bold">
-                    {app.minAndroidVersion}
-                  </div>
-                </div>
-              )}
-
               <div className="apk-inset rounded-2xl p-3.5">
-                <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                  <Calendar className="h-3.5 w-3.5" />
-                  Initial Release
-                </div>
-                <div className="apk-text-primary mt-1 text-xs font-bold">
-                  {app.releasedAt || app.createdAt.slice(0, 10)}
-                </div>
-              </div>
-
-              <div className="apk-inset rounded-2xl p-3.5">
-                <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                <div className="apk-text-muted text-[11px] font-medium">
                   Content Rating
                 </div>
-                <div className="apk-text-primary mt-1 text-xs font-bold">
+                <div className="apk-text-primary mt-1 text-xs font-extrabold sm:text-sm">
                   {app.contentRating || "Everyone"}
                 </div>
               </div>
 
-              <div className="apk-inset rounded-2xl p-3.5">
-                <div className="apk-text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                  <Layers className="h-3.5 w-3.5" />
-                  Total Releases
+              {app.packageName ? (
+                <div className="apk-inset rounded-2xl p-3.5">
+                  <div className="apk-text-muted text-[11px] font-medium">
+                    Package ID
+                  </div>
+                  <div
+                    className="apk-text-primary mt-1 truncate font-mono text-xs font-bold"
+                    title={app.packageName}
+                  >
+                    {app.packageName}
+                  </div>
                 </div>
-                <div className="apk-text-primary mt-1 text-xs font-bold">
-                  {allVersionGroups.length} versions · {app.releases.length} files
+              ) : (
+                <div className="apk-inset rounded-2xl p-3.5">
+                  <div className="apk-text-muted text-[11px] font-medium">
+                    Total Releases
+                  </div>
+                  <div className="apk-text-primary mt-1 text-xs font-extrabold sm:text-sm">
+                    {allVersionGroups.length} versions
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
-            {app.tags && app.tags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <Tag className="apk-text-muted h-3.5 w-3.5" />
-                {app.tags.map((t) => (
-                  <span
-                    key={t}
-                    className="apk-inset apk-text-secondary rounded-full px-2.5 py-1 text-[11px] font-bold"
+            {(app.websiteUrl || (app.tags && app.tags.length > 0)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {app.tags && app.tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Tag className="apk-text-muted h-3.5 w-3.5" />
+                    {app.tags.map((t) => (
+                      <span
+                        key={t}
+                        className="apk-inset apk-text-secondary rounded-full px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {app.websiteUrl && (
+                  <a
+                    href={app.websiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="apk-link inline-flex items-center gap-1 text-xs font-bold"
                   >
-                    {t}
-                  </span>
-                ))}
+                    Visit Website
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
               </div>
             )}
           </section>
@@ -1336,16 +1381,30 @@ function AppDetailInner() {
       {/* ================================================================= */}
       {mainTab === "download" && (
         <div className="space-y-4">
+          {/* Latest Release Header Card */}
+          {latestGroup && (
+            <div className="apk-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-5 py-3.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="apk-text-primary font-mono text-lg font-black">
+                  v{latestGroup.version}
+                </span>
+                <span className="apk-badge-latest rounded-md px-2 py-0.5 text-[11px] font-extrabold">
+                  {latestGroup.isPrerelease ? "Pre-release" : "Latest Stable"}
+                </span>
+              </div>
+              <span className="apk-text-muted text-xs font-medium">
+                {formatShortDate(latestGroup.createdAt)}
+              </span>
+            </div>
+          )}
+
           {/* Edition Filter Strip */}
           {allEditions.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="apk-text-muted text-[11px] font-bold uppercase">
-                Edition:
-              </span>
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
               <button
                 type="button"
                 onClick={() => setSelectedEdition("all")}
-                className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   selectedEdition === "all" ? "apk-pill-active" : "apk-pill"
                 }`}
               >
@@ -1356,7 +1415,7 @@ function AppDetailInner() {
                   key={ed}
                   type="button"
                   onClick={() => setSelectedEdition(ed)}
-                  className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                     selectedEdition === ed ? "apk-pill-cyan-active" : "apk-pill"
                   }`}
                 >
@@ -1383,12 +1442,12 @@ function AppDetailInner() {
                 return (
                   <div
                     key={group.platform}
-                    className="apk-card overflow-hidden rounded-3xl"
+                    className="apk-card overflow-hidden rounded-2xl"
                   >
                     <button
                       type="button"
                       onClick={() => togglePlatformAccordion(group.platform)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-emerald-500/5"
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-emerald-500/5 sm:px-5"
                     >
                       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                         <span
@@ -1441,7 +1500,7 @@ function AppDetailInner() {
 
           {/* Latest Release Notes */}
           {latestGroup?.notes && (
-            <div className="apk-card overflow-hidden rounded-3xl">
+            <div className="apk-card overflow-hidden rounded-2xl">
               <button
                 type="button"
                 onClick={() => setLatestNotesOpen((v) => !v)}
@@ -1468,13 +1527,13 @@ function AppDetailInner() {
       )}
 
       {/* ================================================================= */}
-      {/* TAB 3: VERSIONS (Channel Filter + Search + Older Accordions)      */}
+      {/* TAB 3: VERSIONS (Channel Filter + Search + Compact Accordions)    */}
       {/* ================================================================= */}
       {mainTab === "versions" && (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           {/* Admin Deprecation Rules Manager */}
           {user?.isAdmin && (
-            <div className="apk-card rounded-3xl p-4">
+            <div className="apk-card rounded-2xl p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-extrabold">
                   <Ban className="apk-accent-rose h-4 w-4" />
@@ -1504,73 +1563,77 @@ function AppDetailInner() {
             </div>
           )}
 
-          {/* Channel Filters + Search */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "all", label: `All (${channelCounts.all})` },
-                  { id: "stable", label: `Stable (${channelCounts.stable})` },
-                  {
-                    id: "prerelease",
-                    label: `Pre-release (${channelCounts.prerelease})`,
-                  },
-                  {
-                    id: "deprecated",
-                    label: `Deprecated (${channelCounts.deprecated})`,
-                  },
-                ] as const
-              ).map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => setSelectedChannel(ch.id)}
-                  className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                    selectedChannel === ch.id ? "apk-pill-active" : "apk-pill"
-                  }`}
-                >
-                  {ch.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 sm:w-64">
-                <Search className="apk-text-muted pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5" />
-                <input
-                  value={releaseSearch}
-                  onChange={(e) => setReleaseSearch(e.target.value)}
-                  placeholder="Search versions or files..."
-                  className="apk-input w-full rounded-xl py-2 pl-8 pr-3 text-xs"
-                />
-              </div>
+          {/* Horizontal Channel Filter Pills */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                { id: "all", label: "All", count: channelCounts.all },
+                { id: "stable", label: "Stable", count: channelCounts.stable },
+                {
+                  id: "prerelease",
+                  label: "Pre-release",
+                  count: channelCounts.prerelease,
+                },
+                {
+                  id: "deprecated",
+                  label: "Deprecated",
+                  count: channelCounts.deprecated,
+                },
+              ] as const
+            ).map((ch) => (
               <button
+                key={ch.id}
                 type="button"
-                onClick={() =>
-                  setOpenAccordions((prev) =>
-                    prev.size === visibleVersionGroups.length
-                      ? new Set()
-                      : new Set(visibleVersionGroups.map((g) => g.version))
-                  )
-                }
-                className="apk-btn-secondary shrink-0 cursor-pointer rounded-xl px-3 py-2 text-[11px] font-bold"
+                onClick={() => setSelectedChannel(ch.id)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  selectedChannel === ch.id ? "apk-pill-active" : "apk-pill"
+                }`}
               >
-                {openAccordions.size === visibleVersionGroups.length &&
-                visibleVersionGroups.length > 0
-                  ? "Collapse"
-                  : "Expand All"}
+                <span>{ch.label}</span>
+                <span className="font-mono text-[11px] opacity-75">
+                  {ch.count}
+                </span>
               </button>
+            ))}
+          </div>
+
+          {/* Search Bar + Expand All */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="apk-text-muted pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
+              <input
+                value={releaseSearch}
+                onChange={(e) => setReleaseSearch(e.target.value)}
+                placeholder="Search versions or filenames..."
+                className="apk-input w-full rounded-xl py-2.5 pl-10 pr-3 text-xs sm:text-sm"
+              />
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                setOpenAccordions((prev) =>
+                  prev.size === visibleVersionGroups.length
+                    ? new Set()
+                    : new Set(visibleVersionGroups.map((g) => g.version))
+                )
+              }
+              className="apk-card apk-text-primary shrink-0 cursor-pointer rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-emerald-500/50"
+            >
+              {openAccordions.size === visibleVersionGroups.length &&
+              visibleVersionGroups.length > 0
+                ? "Collapse"
+                : "Expand All"}
+            </button>
           </div>
 
           {visibleVersionGroups.length === 0 ? (
-            <div className="apk-card rounded-3xl p-8 text-center">
+            <div className="apk-card rounded-2xl p-8 text-center">
               <p className="apk-text-secondary text-xs font-bold">
                 No versions match your filter.
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {visibleVersionGroups.map((grp) => {
                 const isOpen = openAccordions.has(grp.version);
                 const isTogglingVer =
@@ -1579,15 +1642,15 @@ function AppDetailInner() {
                 return (
                   <div
                     key={grp.version}
-                    className="apk-card overflow-hidden rounded-3xl"
+                    className="apk-card overflow-hidden rounded-2xl"
                   >
                     <button
                       type="button"
                       onClick={() => toggleAccordion(grp.version)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-emerald-500/5"
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-emerald-500/5 sm:px-5"
                     >
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="apk-text-primary font-mono text-sm font-black">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                        <span className="apk-text-primary font-mono text-sm font-black sm:text-base">
                           v{grp.version}
                         </span>
                         {grp.isLatest && (
@@ -1595,11 +1658,13 @@ function AppDetailInner() {
                             Latest
                           </span>
                         )}
-                        {!grp.isLatest && !grp.isPrerelease && !grp.isDeprecated && (
-                          <span className="apk-badge-previous rounded-md px-2 py-0.5 text-[10px] font-bold">
-                            Stable
-                          </span>
-                        )}
+                        {!grp.isLatest &&
+                          !grp.isPrerelease &&
+                          !grp.isDeprecated && (
+                            <span className="apk-text-secondary text-[11px] font-semibold">
+                              Stable
+                            </span>
+                          )}
                         {grp.isPrerelease && !grp.isDeprecated && (
                           <span className="apk-badge-prerelease inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-extrabold">
                             <FlaskConical className="h-2.5 w-2.5" />
@@ -1607,15 +1672,12 @@ function AppDetailInner() {
                           </span>
                         )}
                         {grp.isDeprecated && (
-                          <span className="apk-badge-deprecated inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-extrabold">
-                            <Ban className="h-2.5 w-2.5" />
+                          <span className="apk-badge-deprecated rounded-md px-2 py-0.5 text-[10px] font-extrabold">
                             Deprecated
                           </span>
                         )}
-                        <span className="apk-text-muted text-[11px]">
-                          · {grp.files.length} file
-                          {grp.files.length === 1 ? "" : "s"} ·{" "}
-                          {new Date(grp.createdAt).toLocaleDateString()}
+                        <span className="apk-text-muted text-xs font-medium">
+                          {formatShortDate(grp.createdAt)}
                         </span>
                       </div>
 

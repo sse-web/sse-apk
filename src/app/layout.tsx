@@ -4,11 +4,12 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/components/AuthProvider";
 import { TopNavbar } from "@/components/TopNavbar";
+import { BottomNav } from "@/components/BottomNav";
 
 export const metadata: Metadata = {
-  title: "SSE APK — Official Downloads for Android, Windows, macOS, Linux & iOS",
+  title: "SSE Store — Official App Store for Android, Windows, macOS & Linux",
   description:
-    "Download verified SSE APKs, Windows EXEs, macOS DMGs, Linux AppImages, iOS IPAs, and release packages with smart OS detection and SSE Accounts security.",
+    "Download verified SSE APKs, Windows EXEs, macOS DMGs, and Linux packages with smart OS detection and SSE Accounts security.",
 };
 
 export const viewport: Viewport = {
@@ -36,20 +37,20 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <TopNavbar />
-            <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-6 sm:px-6 lg:px-8">
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-14">
               {children}
             </main>
-            <footer className="apk-divider apk-card-solid mt-auto border-x-0 border-b-0 border-t py-6 shadow-none">
-              <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 text-xs sm:flex-row sm:px-6 lg:px-8">
+            <footer className="apk-divider apk-card-solid mt-auto hidden border-x-0 border-b-0 border-t py-6 shadow-none md:block">
+              <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-xs sm:flex-row sm:px-6">
                 <div className="apk-text-muted font-medium">
-                  © {new Date().getFullYear()} SSE World · SSE APK Official Distribution Portal
+                  © {new Date().getFullYear()} SSE World · SSE Store Official Distribution Portal
                 </div>
                 <div className="flex flex-wrap items-center gap-4 font-semibold">
                   <Link href="/" className="apk-text-secondary transition hover:opacity-80">
-                    All Downloads
+                    Store
                   </Link>
                   <Link href="/downloads" className="apk-text-secondary transition hover:opacity-80">
-                    My Downloads
+                    Downloads
                   </Link>
                   <Link href="/studio" className="apk-text-secondary transition hover:opacity-80">
                     Studio
@@ -57,6 +58,7 @@ export default function RootLayout({
                 </div>
               </div>
             </footer>
+            <BottomNav />
           </AuthProvider>
         </ThemeProvider>
       </body>
