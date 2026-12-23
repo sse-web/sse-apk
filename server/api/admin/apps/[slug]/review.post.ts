@@ -6,9 +6,9 @@ import {
   setResponseStatus,
 } from "h3";
 import { z } from "zod";
-import { getSession } from "../../../utils/auth";
-import { slugifyApp } from "../../../utils/apps-store";
-import { getApkCollections, isMongoConfigured } from "../../../utils/mongodb";
+import { getSession } from "../../../../utils/auth";
+import { slugifyApp } from "../../../../utils/apps-store";
+import { getApkCollections, isMongoConfigured } from "../../../../utils/mongodb";
 
 const reviewSchema = z.object({
   decision: z.enum(["approved", "rejected", "pending"]),

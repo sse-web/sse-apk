@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ApkAppDTO, DeveloperOrgDTO } from "../../shared/types/apk";
+import type { ApkAppDTO, DeveloperOrgDTO } from "../../../shared/types/apk";
 
 const route = useRoute();
 const { detectedOs } = useApkAuth();
