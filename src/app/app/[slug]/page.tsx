@@ -1493,9 +1493,11 @@ function AppDetailInner() {
               {showDepManager && (
                 <div className="apk-divider mt-3 border-t pt-3">
                   <DeprecationRulePicker
-                    value={app.deprecatedVersions}
+                    selectedRules={app.deprecatedVersions}
                     availableVersions={allVersionGroups.map((g) => g.version)}
                     onChange={(next) => void handleSaveDeprecationRules(next)}
+                    disabled={mutatingDepKey === "rules-bulk"}
+                    compact
                   />
                 </div>
               )}
@@ -1777,9 +1779,9 @@ function AppDetailInner() {
         <QrDownloadModal
           open={qrOpen}
           onClose={() => setQrOpen(false)}
-          appName={app.name}
+          title={app.name}
+          subtitle={activeMeta.label}
           url={shareableUrl}
-          platformLabel={activeMeta.label}
         />
       )}
     </div>
