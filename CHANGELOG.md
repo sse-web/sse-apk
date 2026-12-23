@@ -2,6 +2,20 @@
 
 All notable changes to **SSE APK** are documented in this file.
 
+## [4.3.0] - 2026-12-23
+
+### Added
+- Continuously moving **Featured apps** row for every app marked featured or recommended (no limit).
+- **Saved apps** (heart on each card, kept in the browser), **sorting** and a **New** badge for releases from the last 14 days.
+
+### Changed
+- App editor split into 8 steps. When editing, any step opens directly and **Save changes** works from every step.
+
+### Fixed
+- White lines from borders with no colour set.
+- Page content showing through the header and bottom bar.
+- Wrapped download button and stray separator on the app page.
+
 ## [4.2.0] - 2026-12-23
 
 ### Changed

@@ -1021,16 +1021,14 @@ function AppDetailInner() {
               {app.name}
             </h1>
 
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs font-semibold">
               <Link
                 href={`/org/${encodeURIComponent(orgSlug)}`}
                 className="apk-accent-emerald font-bold hover:underline"
               >
                 {devName}
               </Link>
-              <span className="apk-text-muted">·</span>
               <span className="apk-text-secondary">{app.category}</span>
-              <span className="apk-text-muted">·</span>
               <span className="apk-accent-emerald inline-flex items-center gap-1 font-bold">
                 <BadgeCheck className="h-3.5 w-3.5" />
                 Verified
@@ -1053,14 +1051,15 @@ function AppDetailInner() {
               onClick={handlePrimaryDownloadClick}
               className="apk-btn-primary inline-flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 text-sm font-extrabold"
             >
-              <span>
-                {primaryLatestVariants.length > 1
-                  ? `Download v${primaryBuild.version} (${primaryLatestVariants.length} builds)`
-                  : latestActiveBuildCount > 1
-                    ? `Download v${primaryBuild.version} (${latestActiveBuildCount} builds)`
-                    : `Download v${primaryBuild.version} (${formatExtLabel(
-                        primaryBuild.fileFormat
-                      )})`}
+              <span className="text-left leading-tight">
+                <span className="block whitespace-nowrap">Download v{primaryBuild.version}</span>
+                <span className="block text-[11px] font-medium opacity-70">
+                  {primaryLatestVariants.length > 1
+                    ? `${primaryLatestVariants.length} builds`
+                    : latestActiveBuildCount > 1
+                      ? `${latestActiveBuildCount} builds`
+                      : formatExtLabel(primaryBuild.fileFormat)}
+                </span>
               </span>
               {primaryLatestVariants.length > 1 ? (
                 <ChevronDown className="h-4 w-4 shrink-0" />

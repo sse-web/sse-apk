@@ -104,7 +104,7 @@ export function FeaturedHero({ app }: { app: ApkAppDTO }) {
       <div className="min-w-0">
         <div className="apk-text-secondary inline-flex items-center gap-2 text-xs font-semibold sm:text-[13px]">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          Featured this week
+          Top pick
         </div>
 
         <div className="mt-4 flex items-center gap-4 sm:mt-5 sm:gap-6">

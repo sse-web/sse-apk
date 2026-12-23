@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +12,6 @@ import {
   Calendar,
   Wand2,
   Check,
-  CheckCircle2,
   Eye,
   FileText,
   Filter,
@@ -182,6 +181,18 @@ function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
   };
 }
 
+const STEP_NAMES = [
+  "Basics",
+  "Description",
+  "Media",
+  "Details",
+  "Platforms",
+  "Releases",
+  "Blocked versions",
+  "Review",
+];
+const LAST_STEP = STEP_NAMES.length;
+
 export function AppWizardForm({
   mode,
   editSlug,
@@ -193,7 +204,11 @@ export function AppWizardForm({
   const { user, loading: authLoading } = useApkAuth();
   const isEdit = mode === "edit" && Boolean(editSlug);
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [step, setStep] = useState(1);
+  const activeStepRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    activeStepRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [step]);
   const [loadingApp, setLoadingApp] = useState(isEdit);
   const [notFound, setNotFound] = useState(false);
 
@@ -491,41 +506,44 @@ export function AppWizardForm({
 
   const step3Valid = step2Valid && step3Issues.length === 0;
 
-  const maxUnlockedStep: 1 | 2 | 3 | 4 = !step1Valid
-    ? 1
-    : !step2Valid
-      ? 2
-      : !step3Valid
-        ? 3
-        : 4;
+  // Problems that belong to each step (index 0 = step 1).
+  const stepIssues: string[][] = [
+    step1Issues.filter((m) => !/^(Logo|Website|GitHub)/.test(m)),
+    [],
+    step1Issues.filter((m) => m.startsWith("Logo")),
+    step1Issues.filter((m) => /^(Website|GitHub)/.test(m)),
+    step2Issues,
+    step3Issues,
+    [],
+    [],
+  ];
+  const firstBad = stepIssues.findIndex((list) => list.length > 0);
+  // Editing: every step is open. Creating: open up to the first unfinished step.
+  const maxUnlockedStep = isEdit || firstBad === -1 ? LAST_STEP : firstBad + 1;
 
-  function tryGoToStep(target: 1 | 2 | 3 | 4) {
+  function tryGoToStep(target: number) {
     setStepNotice(null);
-    if (target <= step) {
-      setStep(target);
+    if (target > step && target > maxUnlockedStep) {
+      setStepNotice(stepIssues[firstBad]?.[0] ?? null);
+      setStep(maxUnlockedStep);
       return;
     }
-    if (target > maxUnlockedStep) {
-      if (maxUnlockedStep === 1) setStepNotice(step1Issues[0]);
-      else if (maxUnlockedStep === 2) setStepNotice(step2Issues[0]);
-      else if (maxUnlockedStep === 3) setStepNotice(step3Issues[0]);
-      return;
-    }
-    setStep(target);
+    setStep(Math.min(Math.max(target, 1), LAST_STEP));
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function handleNext() {
+    tryGoToStep(step + 1);
+  }
+
+  function handleSaveClick() {
     setStepNotice(null);
-    if (step === 1) {
-      if (!step1Valid) return setStepNotice(step1Issues[0]);
-      setStep(2);
-    } else if (step === 2) {
-      if (!step2Valid) return setStepNotice(step2Issues[0]);
-      setStep(3);
-    } else if (step === 3) {
-      if (!step3Valid) return setStepNotice(step3Issues[0]);
-      setStep(4);
+    if (firstBad !== -1) {
+      setStep(firstBad + 1);
+      setStepNotice(stepIssues[firstBad][0]);
+      return;
     }
+    void handlePublish();
   }
 
   function togglePlatform(plat: PlatformId) {
@@ -971,47 +989,10 @@ export function AppWizardForm({
     );
   }
 
-  const stepsMeta: Array<{
-    num: 1 | 2 | 3 | 4;
-    title: string;
-    subtitle: string;
-    done: boolean;
-    locked: boolean;
-  }> = [
-    {
-      num: 1,
-      title: "App Identity",
-      subtitle: "Name, Icon & Bio",
-      done: step1Valid && step > 1,
-      locked: false,
-    },
-    {
-      num: 2,
-      title: "OS Platforms",
-      subtitle: "Android, Win, Mac...",
-      done: step2Valid && step > 2,
-      locked: !step1Valid,
-    },
-    {
-      num: 3,
-      title: "Releases & Rules",
-      subtitle: "Sync, Pre-rel, Deprecate",
-      done: step3Valid && step > 3,
-      locked: !step2Valid,
-    },
-    {
-      num: 4,
-      title: "Review & Publish",
-      subtitle: "Live Preview",
-      done: false,
-      locked: !step3Valid,
-    },
-  ];
-
   const manualDeprecatedCount = manualReleases.filter((r) => r.isDeprecated).length;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link
@@ -1025,86 +1006,43 @@ export function AppWizardForm({
             {isEdit ? `Edit App · ${name || editSlug}` : "Add New App"}
           </h1>
         </div>
-        <div className="apk-inset apk-text-secondary rounded-xl px-3 py-1.5 font-mono text-[11px] font-bold">
-          Step {step} of 4
+        <div className="apk-text-muted text-xs">
+          Step {step} of {LAST_STEP}
         </div>
       </div>
 
-      {/* Locked 4-Step Progress Bar */}
-      <div className="apk-card rounded-3xl p-3 sm:p-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {stepsMeta.map((s) => {
-            const active = step === s.num;
-            return (
-              <button
-                key={s.num}
-                type="button"
-                disabled={s.locked}
-                onClick={() => tryGoToStep(s.num)}
-                className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition ${
-                  active
-                    ? "apk-pill-active"
-                    : s.done
-                      ? "apk-badge-latest cursor-pointer"
-                      : s.locked
-                        ? "apk-inset cursor-not-allowed opacity-50"
-                        : "apk-inset cursor-pointer hover:border-emerald-500/45"
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${
-                    s.done
-                      ? "bg-emerald-600 text-white"
-                      : active
-                        ? "bg-emerald-600 text-white"
-                        : "apk-badge-previous"
-                  }`}
-                >
-                  {s.done ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : s.locked ? (
-                    <Lock className="h-3 w-3" />
-                  ) : (
-                    s.num
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <div className="apk-text-primary truncate text-xs font-extrabold">
-                    {s.title}
-                  </div>
-                  <div className="apk-text-muted truncate text-[10px]">
-                    {s.subtitle}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <nav aria-label="Form steps" className="flex gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-4">
+        {STEP_NAMES.map((title, i) => {
+          const num = i + 1;
+          const active = step === num;
+          const locked = num > maxUnlockedStep;
+          const bad = stepIssues[i].length > 0;
+          return (
+            <button
+              key={title}
+              type="button"
+              ref={active ? activeStepRef : undefined}
+              aria-current={active ? "step" : undefined}
+              onClick={() => tryGoToStep(num)}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${
+                active ? "apk-chip apk-chip-on" : "apk-chip"
+              } ${locked ? "opacity-50" : ""}`}
+            >
+              <span className="apk-badge-previous flex h-5 w-5 items-center justify-center rounded-full text-[11px]">
+                {locked ? <Lock className="h-3 w-3" /> : !bad && (isEdit || num < step) ? <Check className="h-3 w-3" /> : num}
+              </span>
+              {title}
+              {isEdit && bad && <AlertTriangle className="apk-accent-rose h-3.5 w-3.5" />}
+            </button>
+          );
+        })}
+      </nav>
 
-      {(stepNotice || saveError) && (
-        <div className="apk-deprecated-card flex items-start gap-2 rounded-2xl p-4 text-xs font-semibold">
-          <AlertTriangle className="apk-accent-rose mt-0.5 h-4 w-4 shrink-0" />
-          <span className="apk-accent-rose">{saveError || stepNotice}</span>
-        </div>
-      )}
-
-      {/* ==================== STEP 1: IDENTITY ==================== */}
       {step === 1 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
-              Step 1 of 4
-            </div>
-            <h2 className="apk-text-primary mt-0.5 text-lg font-black">
-              App Identity, Branding &amp; Description
-            </h2>
-            <p className="apk-text-muted mt-0.5 text-xs">
-              Complete the required fields (*) to unlock Step 2. Tip: you can
-              add <strong>FocusFlow</strong> and <strong>FocusFlow Lite</strong>{" "}
-              as separate apps pointing to the same GitHub repo using filters in
-              Step 3!
-            </p>
+            <h2 className="apk-text-primary text-lg font-bold">Basics</h2>
+            <p className="apk-text-muted mt-1 text-xs">Name, tagline and colour. Import from GitHub to fill most fields for you.</p>
           </div>
 
           {/* Auto-Fetch App Schema from GitHub */}
@@ -1233,6 +1171,15 @@ export function AppWizardForm({
               className="apk-input w-full rounded-xl px-3.5 py-2.5 text-xs"
             />
           </div>
+        </section>
+      )}
+
+      {step === 2 && (
+        <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
+          <div>
+            <h2 className="apk-text-primary text-lg font-bold">Description</h2>
+            <p className="apk-text-muted mt-1 text-xs">Tell people what the app does and what changed.</p>
+          </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -1331,65 +1278,14 @@ export function AppWizardForm({
               </div>
             )}
           </div>
+        </section>
+      )}
 
-          {/* App Metadata Grid */}
-          <div className="apk-inset grid grid-cols-1 gap-3.5 rounded-2xl p-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                Android Package ID
-              </label>
-              <input
-                value={packageName}
-                onChange={(e) => setPackageName(e.target.value)}
-                placeholder="sse.world.focusflow"
-                className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
-              />
-            </div>
-            <div>
-              <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                Min Android Version
-              </label>
-              <input
-                value={minAndroidVersion}
-                onChange={(e) => setMinAndroidVersion(e.target.value)}
-                placeholder="Android 8.0+"
-                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="apk-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
-                <Calendar className="h-3 w-3" />
-                Initial Release Date
-              </label>
-              <input
-                type="date"
-                value={releasedAt}
-                onChange={(e) => setReleasedAt(e.target.value)}
-                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                Content Rating
-              </label>
-              <input
-                value={contentRating}
-                onChange={(e) => setContentRating(e.target.value)}
-                placeholder="Everyone"
-                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="apk-text-secondary mb-1 block text-xs font-bold">
-                Tags (comma separated)
-              </label>
-              <input
-                value={tagsInput}
-                onChange={(e) => setTagsInput(e.target.value)}
-                placeholder="Focus, Study, Offline, Utility"
-                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
+      {step === 3 && (
+        <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
+          <div>
+            <h2 className="apk-text-primary text-lg font-bold">Logo and screenshots</h2>
+            <p className="apk-text-muted mt-1 text-xs">What people see on the store page.</p>
           </div>
 
           <div className="apk-inset grid grid-cols-1 gap-4 rounded-2xl p-4 sm:grid-cols-12">
@@ -1556,31 +1452,6 @@ export function AppWizardForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <div>
-              <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
-                Official Website URL (optional)
-              </label>
-              <input
-                value={websiteUrl}
-                onChange={(e) => setWebsiteUrl(e.target.value)}
-                placeholder="https://..."
-                className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
-              />
-            </div>
-            <div>
-              <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
-                GitHub Repo URL (pre-fills Step 3 Live Auto-Fetch)
-              </label>
-              <input
-                value={githubUrl}
-                onChange={(e) => setGithubUrl(e.target.value)}
-                placeholder="https://github.com/sse-web/focusflow"
-                className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
-              />
-            </div>
-          </div>
-
           <div className="space-y-2">
             <label className="apk-text-secondary flex items-center gap-1.5 text-xs font-bold">
               <ImageIcon className="apk-accent-emerald h-3.5 w-3.5" />
@@ -1656,19 +1527,110 @@ export function AppWizardForm({
         </section>
       )}
 
-      {/* ==================== STEP 2: PLATFORMS ==================== */}
-      {step === 2 && (
+      {step === 4 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
-              Step 2 of 4
+            <h2 className="apk-text-primary text-lg font-bold">Details and links</h2>
+            <p className="apk-text-muted mt-1 text-xs">Category, package name, rating, website and repository.</p>
+          </div>
+
+          {/* App Metadata Grid */}
+          <div className="apk-inset grid grid-cols-1 gap-3.5 rounded-2xl p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                Android Package ID
+              </label>
+              <input
+                value={packageName}
+                onChange={(e) => setPackageName(e.target.value)}
+                placeholder="sse.world.focusflow"
+                className="apk-input w-full rounded-xl px-3 py-2 font-mono text-xs"
+              />
             </div>
+            <div>
+              <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                Min Android Version
+              </label>
+              <input
+                value={minAndroidVersion}
+                onChange={(e) => setMinAndroidVersion(e.target.value)}
+                placeholder="Android 8.0+"
+                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="apk-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
+                <Calendar className="h-3 w-3" />
+                Initial Release Date
+              </label>
+              <input
+                type="date"
+                value={releasedAt}
+                onChange={(e) => setReleasedAt(e.target.value)}
+                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                Content Rating
+              </label>
+              <input
+                value={contentRating}
+                onChange={(e) => setContentRating(e.target.value)}
+                placeholder="Everyone"
+                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="apk-text-secondary mb-1 block text-xs font-bold">
+                Tags (comma separated)
+              </label>
+              <input
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                placeholder="Focus, Study, Offline, Utility"
+                className="apk-input w-full rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div>
+              <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
+                Official Website URL (optional)
+              </label>
+              <input
+                value={websiteUrl}
+                onChange={(e) => setWebsiteUrl(e.target.value)}
+                placeholder="https://..."
+                className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="apk-text-secondary mb-1.5 block text-xs font-bold">
+                GitHub Repo URL (pre-fills the Releases step)
+              </label>
+              <input
+                value={githubUrl}
+                onChange={(e) => setGithubUrl(e.target.value)}
+                placeholder="https://github.com/sse-web/focusflow"
+                className="apk-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
+              />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ==================== STEP 2: PLATFORMS ==================== */}
+      {step === 5 && (
+        <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
+          <div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
               Select Supported Operating Systems
             </h2>
             <p className="apk-text-muted mt-0.5 text-xs">
               Pick every OS this app supports (multi-select). At least 1 OS is
-              required before unlocking Step 3.
+              required to continue.
             </p>
           </div>
 
@@ -1756,24 +1718,11 @@ export function AppWizardForm({
           </div>
         </section>
       )}
-
-      {/* ==================== STEP 3: LIVE AUTO-FETCH, DEPRECATION & MANUAL FILES ==================== */}
-      {step === 3 && (
+      {step === 6 && (
         <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
-            <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
-              Step 3 of 4
-            </div>
-            <h2 className="apk-text-primary mt-0.5 text-lg font-black">
-              Releases, Pre-releases &amp; Deprecated APK Controls
-            </h2>
-            <p className="apk-text-muted mt-0.5 text-xs">
-              Connect GitHub Releases for zero-bloat live sync, include
-              pre-releases so users can browse previous/beta builds, and mark
-              deprecated versions to block downloads automatically. Only the
-              newest stable non-deprecated version is marked{" "}
-              <strong>Latest</strong>.
-            </p>
+            <h2 className="apk-text-primary text-lg font-bold">Release files</h2>
+            <p className="apk-text-muted mt-1 text-xs">Sync from GitHub Releases, add files by hand, or both.</p>
           </div>
 
           {/* Live GitHub Auto-Fetch Card */}
@@ -2073,31 +2022,6 @@ export function AppWizardForm({
             )}
           </div>
 
-          {/* Deprecated Versions (Download Blocked) Card */}
-          <div className="apk-deprecated-card space-y-3 rounded-2xl p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="apk-text-primary flex items-center gap-2 text-sm font-black">
-                <Ban className="apk-accent-rose h-4 w-4" />
-                Deprecated Versions (Download Blocked)
-              </div>
-              <span className="apk-badge-deprecated rounded-full px-2.5 py-0.5 text-[10px] font-extrabold">
-                Blocked in UI &amp; API (HTTP 403)
-              </span>
-            </div>
-            <p className="apk-text-secondary text-xs leading-relaxed">
-              List version numbers to mark as <strong>Deprecated</strong>{" "}
-              (works for both GitHub Live Sync and Manual releases). Users can
-              still inspect release notes in the accordion, but downloads are
-              strictly disabled. You can also 1-click Deprecate / Restore any
-              version or individual APK directly on the app page.
-            </p>
-            <DeprecationRulePicker
-              availableVersions={availableVersionsForPicker}
-              selectedRules={deprecatedVersions}
-              onChange={setDeprecatedVersions}
-            />
-          </div>
-
           {/* Optional Manual Direct Files Section */}
           <div className="space-y-3 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2394,12 +2318,46 @@ export function AppWizardForm({
         </section>
       )}
 
+      {step === 7 && (
+        <section className="apk-card space-y-5 rounded-3xl p-5 sm:p-6">
+          <div>
+            <h2 className="apk-text-primary text-lg font-bold">Blocked versions</h2>
+            <p className="apk-text-muted mt-1 text-xs">Optional. Blocked versions stay visible but cannot be downloaded.</p>
+          </div>
+
+          {/* Deprecated Versions (Download Blocked) Card */}
+          <div className="apk-deprecated-card space-y-3 rounded-2xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="apk-text-primary flex items-center gap-2 text-sm font-black">
+                <Ban className="apk-accent-rose h-4 w-4" />
+                Deprecated Versions (Download Blocked)
+              </div>
+              <span className="apk-badge-deprecated rounded-full px-2.5 py-0.5 text-[10px] font-extrabold">
+                Blocked in UI &amp; API (HTTP 403)
+              </span>
+            </div>
+            <p className="apk-text-secondary text-xs leading-relaxed">
+              List version numbers to mark as <strong>Deprecated</strong>{" "}
+              (works for both GitHub Live Sync and Manual releases). Users can
+              still inspect release notes in the accordion, but downloads are
+              strictly disabled. You can also 1-click Deprecate / Restore any
+              version or individual APK directly on the app page.
+            </p>
+            <DeprecationRulePicker
+              availableVersions={availableVersionsForPicker}
+              selectedRules={deprecatedVersions}
+              onChange={setDeprecatedVersions}
+            />
+          </div>
+        </section>
+      )}
+
       {/* ==================== STEP 4: REVIEW & PUBLISH ==================== */}
-      {step === 4 && (
+      {step === 8 && (
         <section className="apk-latest-card space-y-5 rounded-3xl p-5 sm:p-6">
           <div>
             <div className="apk-accent-emerald text-[10px] font-extrabold uppercase tracking-wider">
-              Step 4 of 4 — Ready to Launch
+              Ready to publish
             </div>
             <h2 className="apk-text-primary mt-0.5 text-lg font-black">
               Live Preview &amp; Publish Confirmation
@@ -2533,86 +2491,64 @@ export function AppWizardForm({
         </section>
       )}
 
-      {/* Footer Step Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      {/* Sticky action bar */}
+      <div className="apk-menu sticky bottom-[76px] z-30 space-y-2 rounded-2xl p-3 md:bottom-4">
+        {(stepNotice || saveError) && (
+          <div role="alert" className="apk-accent-rose flex items-start gap-2 text-xs font-semibold">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{saveError || stepNotice}</span>
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2">
           {step > 1 ? (
             <button
               type="button"
-              onClick={() => {
-                setStepNotice(null);
-                setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : 1));
-              }}
-              className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold"
+              onClick={() => tryGoToStep(step - 1)}
+              className="apk-btn-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Previous Step
+              Back
             </button>
           ) : (
             <Link
               href="/studio"
-              className="apk-btn-secondary inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold"
+              className="apk-btn-secondary inline-flex items-center rounded-xl px-3.5 py-2.5 text-xs font-bold"
             >
               Cancel
             </Link>
           )}
-        </div>
 
-        <div className="flex items-center gap-2.5">
-          {step < 4 ? (
-            <button
-              type="button"
-              onClick={handleNext}
-              className="apk-btn-primary inline-flex cursor-pointer items-center gap-2 rounded-2xl px-6 py-2.5 text-xs font-extrabold"
-            >
-              <span>Continue to Step {step + 1}</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handlePublish()}
-              className="apk-btn-primary inline-flex cursor-pointer items-center gap-2 rounded-2xl px-6 py-3 text-xs font-extrabold disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : isEdit ? (
-                <Save className="h-4 w-4" />
-              ) : (
-                <Rocket className="h-4 w-4" />
-              )}
-              {saving
-                ? "Saving..."
-                : isEdit
-                  ? "Save App Changes"
-                  : "Publish App Now"}
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {step < LAST_STEP && (
+              <button
+                type="button"
+                onClick={handleNext}
+                className={`${isEdit ? "apk-btn-secondary" : "apk-btn-primary"} inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold`}
+              >
+                Next
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {(isEdit || step === LAST_STEP) && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSaveClick}
+                className="apk-btn-primary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isEdit ? (
+                  <Save className="h-4 w-4" />
+                ) : (
+                  <Rocket className="h-4 w-4" />
+                )}
+                {saving ? "Saving..." : isEdit ? "Save changes" : "Publish app"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
-
-      {step < 4 && (
-        <div className="apk-inset flex flex-wrap items-center gap-2 rounded-2xl px-4 py-2.5 text-[11px]">
-          {(step === 1 && step1Valid) ||
-          (step === 2 && step2Valid) ||
-          (step === 3 && step3Valid) ? (
-            <span className="apk-accent-emerald inline-flex items-center gap-1.5 font-bold">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Step {step} complete — ready to continue to Step {step + 1}.
-            </span>
-          ) : (
-            <span className="apk-text-muted inline-flex items-center gap-1.5">
-              <Lock className="apk-accent-amber h-3.5 w-3.5" />
-              {step === 1
-                ? step1Issues[0]
-                : step === 2
-                  ? step2Issues[0]
-                  : step3Issues[0]}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

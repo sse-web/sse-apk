@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Package, Search, X } from "lucide-react";
 import { AppCard } from "@/components/AppCard";
 import { FeaturedHero } from "@/components/FeaturedHero";
+import { FeaturedMarquee } from "@/components/FeaturedMarquee";
+import { useSavedApps } from "@/lib/saved-apps";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { PLATFORMS } from "@/lib/platforms";
 import type { ApkAppDTO, PlatformId } from "@/lib/types";
@@ -17,6 +19,9 @@ export default function HomePage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const [sort, setSort] = useState<"default" | "popular" | "recent" | "name">("default");
+  const [savedOnly, setSavedOnly] = useState(false);
+  const { saved, toggleSaved } = useSavedApps();
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -67,6 +72,21 @@ export default function HomePage() {
     return curated || apps[0] || null;
   }, [apps]);
 
+  const featuredList = useMemo(
+    () => apps.filter((a) => a.featured || a.recommended),
+    [apps]
+  );
+
+  const visibleApps = useMemo(() => {
+    const list = savedOnly ? apps.filter((a) => saved.includes(a.slug)) : [...apps];
+    const newest = (a: ApkAppDTO) =>
+      a.releases.reduce((max, r) => Math.max(max, Date.parse(r.createdAt) || 0), 0);
+    if (sort === "popular") list.sort((a, b) => b.totalDownloads - a.totalDownloads);
+    if (sort === "recent") list.sort((a, b) => newest(b) - newest(a));
+    if (sort === "name") list.sort((a, b) => a.name.localeCompare(b.name));
+    return list;
+  }, [apps, saved, savedOnly, sort]);
+
   const isFiltering =
     Boolean(query.trim()) || selectedPlatform !== "all" || categoryFilter !== "all";
   const showFeatured = !loading && !isFiltering && featuredApp !== null;
@@ -88,11 +108,34 @@ export default function HomePage() {
         </div>
       )}
 
+      {showFeatured && featuredList.length > 1 && <FeaturedMarquee apps={featuredList} />}
+
       <section className="space-y-4" aria-label="All apps">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="apk-display apk-text-primary text-xl font-semibold sm:text-2xl">
-            {isFiltering ? `${apps.length} app${apps.length === 1 ? "" : "s"} found` : "All apps"}
+            {savedOnly ? "Saved apps" : isFiltering ? `${apps.length} app${apps.length === 1 ? "" : "s"} found` : "All apps"}
           </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSavedOnly((v) => !v)}
+              aria-pressed={savedOnly}
+              className={`h-9 cursor-pointer rounded-[10px] px-3 text-[13px] font-medium ${savedOnly ? "apk-chip apk-chip-on" : "apk-chip"}`}
+            >
+              Saved ({saved.length})
+            </button>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+              aria-label="Sort apps"
+              className="apk-input h-9 rounded-[10px] px-2 text-[13px]"
+            >
+              <option value="default">Recommended</option>
+              <option value="popular">Most downloaded</option>
+              <option value="recent">Recently updated</option>
+              <option value="name">A to Z</option>
+            </select>
+          </div>
         </div>
 
         {/* Search */}
@@ -182,20 +225,21 @@ export default function HomePage() {
               <div key={n} className="apk-card h-36 animate-pulse rounded-3xl" />
             ))}
           </div>
-        ) : apps.length === 0 ? (
+        ) : visibleApps.length === 0 ? (
           <div className="apk-card rounded-3xl p-10 text-center">
             <Package className="apk-accent-emerald mx-auto h-9 w-9" />
-            <h3 className="apk-text-primary mt-3 text-base font-semibold">No apps match</h3>
+            <h3 className="apk-text-primary mt-3 text-base font-semibold">{savedOnly ? "No saved apps yet" : "No apps match"}</h3>
             <p className="apk-text-muted mt-1 text-sm">
-              Clear the search or pick a different platform.
+              {savedOnly ? "Tap the heart on any app to keep it here." : "Clear the search or pick a different platform."}
             </p>
-            {isFiltering && (
+            {(isFiltering || savedOnly) && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedPlatform("all");
                   setCategoryFilter("all");
                   setQuery("");
+                  setSavedOnly(false);
                 }}
                 className="apk-btn-primary mt-5 inline-flex cursor-pointer items-center rounded-xl px-5 py-2.5 text-sm"
               >
@@ -205,11 +249,13 @@ export default function HomePage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {apps.map((app) => (
+            {visibleApps.map((app) => (
               <AppCard
                 key={app.slug}
                 app={app}
                 preferredPlatform={selectedPlatform === "all" ? null : selectedPlatform}
+                saved={saved.includes(app.slug)}
+                onToggleSaved={() => toggleSaved(app.slug)}
               />
             ))}
           </div>
