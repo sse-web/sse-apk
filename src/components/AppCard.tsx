@@ -29,6 +29,7 @@ export function AppCard({
 }: {
   app: ApkAppDTO;
   preferredPlatform?: PlatformId | null;
+  onDownloadStatus?: (msg: string, isError?: boolean) => void;
   saved?: boolean;
   onToggleSaved?: () => void;
 }) {
