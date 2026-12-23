@@ -28,6 +28,8 @@ export type CpuArch =
   | "x86"
   | "armeabi-v7a";
 
+export type ApprovalStatus = "approved" | "pending" | "rejected";
+
 export interface ApkUser {
   sub: string;
   name: string;
@@ -39,6 +41,21 @@ export interface ApkUser {
   sseRoles: string[];
   ssePermissions: string[];
   isAdmin: boolean;
+}
+
+export interface DeveloperOrgDTO {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  websiteUrl: string | null;
+  githubUrl: string | null;
+  logo: string | null;
+  ownerUserId: string;
+  ownerUsername: string | null;
+  verified: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface GitHubSyncConfig {
@@ -84,6 +101,13 @@ export interface ApkAppDTO {
   packageName: string | null;
   minAndroidVersion: string | null;
   developerName: string;
+  organizationSlug: string | null;
+  ownerUserId: string | null;
+  ownerUsername: string | null;
+  approvalStatus: ApprovalStatus;
+  approvalNote: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
   contentRating: string;
   releasedAt: string | null;
   tags: string[];

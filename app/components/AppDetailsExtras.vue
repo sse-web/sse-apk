@@ -7,6 +7,15 @@ const props = defineProps<{
 }>();
 
 const lightboxIndex = ref<number | null>(null);
+const orgHref = computed(() => {
+  const slug =
+    props.app.organizationSlug ||
+    (props.app.developerName || "sse-world-labs")
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  return `/org/${encodeURIComponent(slug)}`;
+});
 
 const screenshots = computed(() =>
   Array.isArray(props.app.screenshots) ? props.app.screenshots.filter(Boolean) : []
@@ -211,7 +220,7 @@ function nextPhoto() {
         <div class="rounded-xl bg-muted/50 border border-default/70 p-3">
           <div class="text-[11px] font-medium text-muted">Developer</div>
           <div class="mt-1 text-xs font-bold text-highlighted truncate">
-            {{ app.developerName || "SSE World Labs" }}
+            <NuxtLink :to="orgHref" class="text-primary hover:underline">{{ app.developerName || "SSE World Labs" }}</NuxtLink>
           </div>
         </div>
 

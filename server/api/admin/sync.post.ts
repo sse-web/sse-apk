@@ -6,9 +6,9 @@ import { invalidateGitHubRepoCache } from "../../utils/github-sync";
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");
   const sess = getSession(event);
-  if (!sess || !sess.user.isAdmin) {
-    setResponseStatus(event, 403);
-    return { error: "Admin access required." };
+  if (!sess) {
+    setResponseStatus(event, 401);
+    return { error: "Sign in to access Studio tools." };
   }
 
   const body = (await readBody(event).catch(() => null)) as {

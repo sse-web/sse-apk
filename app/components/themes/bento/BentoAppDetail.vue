@@ -42,8 +42,70 @@ const {
 } = useAppDetail(slugRef);
 
 type DetailTab = "details" | "download" | "older";
+const { detectedOs } = useApkAuth();
 const activeTab = ref<DetailTab>("details");
 const downloadPickerOpen = ref(false);
+
+const canManageApp = computed(() =>
+  Boolean(
+    user.value &&
+      app.value &&
+      (user.value.isAdmin ||
+        (app.value.ownerUserId && app.value.ownerUserId === user.value.sub))
+  )
+);
+
+const orgHref = computed(() => {
+  if (!app.value) return "/";
+  const slug =
+    app.value.organizationSlug ||
+    (app.value.developerName || "sse-world-labs")
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  return `/org/${encodeURIComponent(slug)}`;
+});
+
+const platformAccordionItems = computed(() => {
+  if (!latestGroup.value) return [];
+  const byPlat = new Map<string, ReleaseBuildDTO[]>();
+  for (const rel of latestGroup.value.releases) {
+    const key = rel.platform || "other";
+    if (!byPlat.has(key)) byPlat.set(key, []);
+    byPlat.get(key)!.push(rel);
+  }
+
+  const currentOs = detectedOs.value || "android";
+  const baseOrder = ["android", "windows", "macos", "linux", "ios", "other"];
+  const sortedKeys = Array.from(byPlat.keys()).sort((a, b) => {
+    if (a === currentOs && b !== currentOs) return -1;
+    if (b === currentOs && a !== currentOs) return 1;
+    return baseOrder.indexOf(a) - baseOrder.indexOf(b);
+  });
+
+  return sortedKeys.map((plat) => {
+    const list = byPlat.get(plat) || [];
+    const meta = PLATFORM_MAP[plat as keyof typeof PLATFORM_MAP];
+    return {
+      value: plat,
+      platform: plat as ReleaseBuildDTO["platform"],
+      label: meta?.label || plat,
+      isCurrentOs: plat === currentOs,
+      releases: list,
+    };
+  });
+});
+
+const openPlatformAccordions = ref<string[]>([]);
+watch(
+  [platformAccordionItems, detectedOs],
+  ([items]) => {
+    if (items.length > 0 && openPlatformAccordions.value.length === 0) {
+      openPlatformAccordions.value = [items[0].value];
+    }
+  },
+  { immediate: true }
+);
 
 // All active builds belonging to the latest version (e.g. Full + Lite APKs)
 const latestVariantBuilds = computed<ReleaseBuildDTO[]>(() => {
@@ -125,7 +187,7 @@ const detailTabs = computed(() => [
     <p class="mt-1 text-sm text-muted">
       {{ error?.message || "This app may have been removed or unpublished." }}
     </p>
-    <UButton to="/bento" color="primary" class="mt-5" icon="i-lucide-arrow-left">
+    <UButton to="/" color="primary" class="mt-5" icon="i-lucide-arrow-left">
       Back to Store
     </UButton>
   </div>
@@ -137,14 +199,14 @@ const detailTabs = computed(() => [
     <!-- Breadcrumb + Admin Actions -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <nav class="flex items-center gap-1.5 text-xs text-muted">
-        <NuxtLink to="/bento" class="hover:text-highlighted transition-colors">Store</NuxtLink>
+        <NuxtLink to="/" class="hover:text-highlighted transition-colors">Store</NuxtLink>
         <UIcon name="i-lucide-chevron-right" class="size-3.5 opacity-60" />
         <span>{{ app.category || "Apps" }}</span>
         <UIcon name="i-lucide-chevron-right" class="size-3.5 opacity-60" />
         <span class="font-medium text-highlighted">{{ app.name }}</span>
       </nav>
 
-      <div v-if="user?.isAdmin" class="flex flex-wrap items-center gap-1.5">
+      <div v-if="canManageApp" class="flex flex-wrap items-center gap-1.5">
         <UButton
           v-if="app.githubSync?.enabled"
           color="neutral"
@@ -206,7 +268,7 @@ const detailTabs = computed(() => [
             </div>
             <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
               <span class="font-semibold text-emerald-600 dark:text-emerald-400">
-                {{ app.developerName || "SSE World Labs" }}
+                <NuxtLink :to="orgHref" class="hover:underline">{{ app.developerName || "SSE World Labs" }}</NuxtLink>
               </span>
               <span>·</span>
               <span class="font-medium text-default">{{ app.category || "SSE App" }}</span>
@@ -432,54 +494,91 @@ const detailTabs = computed(() => [
               </span>
             </div>
 
-            <div class="space-y-2.5">
-              <div
-                v-for="rel in latestGroup.releases"
-                :key="rel.id"
-                class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/50 p-3.5 ring-1 ring-default/60"
-              >
-                <div class="min-w-0 flex-1 space-y-1">
-                  <div class="flex flex-wrap items-center gap-1.5">
+            <!-- Platform-Grouped Downloads Accordion (Auto-detects current OS & places it first) -->
+            <UAccordion
+              v-model="openPlatformAccordions"
+              type="multiple"
+              :items="platformAccordionItems"
+              :ui="{
+                item: 'rounded-xl bg-muted/35 ring-1 ring-default/80 px-3.5 mb-2.5 border-0',
+                trigger: 'py-3 text-sm font-bold text-highlighted',
+                body: 'pb-3.5',
+              }"
+            >
+              <template #default="{ item }">
+                <div class="flex w-full min-w-0 items-center justify-between gap-2 pr-2">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <PlatformIcon :platform="item.platform" class="size-4 shrink-0 text-primary" />
+                    <span class="truncate font-bold text-highlighted">
+                      {{ item.label }}
+                    </span>
                     <UBadge
-                      :color="rel.edition === 'Full' ? 'primary' : rel.edition === 'Lite' ? 'info' : 'neutral'"
+                      v-if="item.isCurrentOs"
+                      color="primary"
                       variant="subtle"
                       size="xs"
+                      class="shrink-0"
                     >
-                      {{ rel.edition || "Standard" }}
+                      Your Device
                     </UBadge>
-                    <span class="truncate font-mono text-xs font-bold text-highlighted">
-                      {{ rel.fileName }}
-                    </span>
                   </div>
-                  <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                    <span>{{ PLATFORM_MAP[rel.platform]?.label || rel.platform }}</span>
-                    <span>·</span>
-                    <span>{{ rel.fileSize }}</span>
-                    <span>·</span>
-                    <span class="font-mono">{{ rel.arch }}</span>
-                    <span>·</span>
-                    <span>{{ rel.downloadCount }} downloads</span>
-                  </div>
+                  <span class="shrink-0 font-mono text-[11px] font-normal text-muted">
+                    {{ item.releases.length }} {{ item.releases.length === 1 ? "file" : "files" }}
+                  </span>
                 </div>
+              </template>
 
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <UButton
-                    icon="i-lucide-qr-code"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    @click="qrRelease = rel"
-                  />
-                  <a
-                    :href="buildDownloadUrl(rel)"
-                    class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-600"
+              <template #content="{ item }">
+                <div class="space-y-2.5 pt-2 border-t border-default/60">
+                  <div
+                    v-for="rel in item.releases"
+                    :key="rel.id"
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-elevated p-3 ring-1 ring-default/70"
                   >
-                    <UIcon name="i-lucide-download" class="size-3.5" />
-                    <span>Download</span>
-                  </a>
+                    <div class="min-w-0 flex-1 space-y-1">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <UBadge
+                          :color="rel.edition === 'Full' ? 'primary' : rel.edition === 'Lite' ? 'info' : 'neutral'"
+                          variant="subtle"
+                          size="xs"
+                        >
+                          {{ rel.edition || "Standard" }}
+                        </UBadge>
+                        <span class="truncate font-mono text-xs font-bold text-highlighted">
+                          {{ rel.fileName }}
+                        </span>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                        <span>{{ rel.fileSize }}</span>
+                        <span>·</span>
+                        <span class="font-mono">{{ rel.arch }}</span>
+                        <span>·</span>
+                        <span>{{ rel.downloadCount }} downloads</span>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <UButton
+                        icon="i-lucide-qr-code"
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        @click="qrRelease = rel"
+                      />
+                      <UButton
+                        :to="buildDownloadUrl(rel)"
+                        external
+                        size="xs"
+                        color="primary"
+                        icon="i-lucide-download"
+                      >
+                        Download
+                      </UButton>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              </template>
+            </UAccordion>
 
             <!-- Checksum Verifiers -->
             <div
@@ -715,7 +814,7 @@ const detailTabs = computed(() => [
             <div class="flex justify-between py-2">
               <dt class="text-muted">Developer</dt>
               <dd class="font-semibold text-highlighted">
-                {{ app.developerName || "SSE World Labs" }}
+                <NuxtLink :to="orgHref" class="hover:underline">{{ app.developerName || "SSE World Labs" }}</NuxtLink>
               </dd>
             </div>
             <div class="flex justify-between py-2">

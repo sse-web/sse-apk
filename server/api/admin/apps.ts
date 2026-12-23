@@ -22,6 +22,7 @@ import {
 } from "../../utils/apps-store";
 import { invalidateGitHubRepoCache } from "../../utils/github-sync";
 import { getApkCollections, isMongoConfigured } from "../../utils/mongodb";
+import { getDeveloperOrgByOwner } from "../../utils/orgs-store";
 import { DEFAULT_SYNC_FORMATS } from "../../../shared/utils/platforms";
 
 const FORMAT_ENUM = z.enum([
@@ -182,22 +183,31 @@ function compactReleasesAndNotes(
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");
   const sess = getSession(event);
-  if (!sess || !sess.user.isAdmin) {
-    setResponseStatus(event, 403);
-    return { error: "Admin access required." };
+  if (!sess) {
+    setResponseStatus(event, 401);
+    return { error: "Sign in with your SSE Account to access Studio." };
   }
 
+  const isAdmin = Boolean(sess.user.isAdmin);
   const method = event.method.toUpperCase();
 
   if (method === "GET") {
-    const apps = await listApkApps({
-      includeUnpublished: true,
-      includeRawUrls: true,
-      includePrereleasesOverride: true,
-      fetchAllReleases: true,
-    });
+    const [apps, organization] = await Promise.all([
+      listApkApps({
+        includeUnpublished: true,
+        includeRawUrls: true,
+        includePrereleasesOverride: true,
+        fetchAllReleases: true,
+        ownerUserId: isAdmin ? undefined : sess.user.sub,
+      }),
+      getDeveloperOrgByOwner(sess.user.sub),
+    ]);
+    const pendingCount = apps.filter((a) => a.approvalStatus === "pending").length;
     return {
       apps,
+      organization,
+      isAdmin,
+      pendingCount,
       mongoConfigured: isMongoConfigured(),
       admin: sess.user.username || sess.user.name,
     };
@@ -247,12 +257,27 @@ export default defineEventHandler(async (event) => {
       return { error: `An app with slug "${slug}" already exists.` };
     }
 
+    const org = await getDeveloperOrgByOwner(sess.user.sub);
+    if (!isAdmin && !org) {
+      setResponseStatus(event, 403);
+      return {
+        error: "Please set up your Developer Organization in Studio before submitting an app.",
+        code: "ORG_REQUIRED",
+      };
+    }
+
     const now = new Date();
     const parsedReleaseDate =
       d.releasedAt && !Number.isNaN(Date.parse(d.releasedAt))
         ? new Date(d.releasedAt)
         : now;
     const resolvedReleasedAt = parsedReleaseDate.toISOString().slice(0, 10);
+    const resolvedDevName = org
+      ? org.name
+      : d.developerName?.trim() || "SSE World Labs";
+    const resolvedOrgSlug = org ? org.slug : slugifyApp(resolvedDevName);
+    const approvalStatus = isAdmin ? "approved" : "pending";
+
     const doc = {
       slug,
       name: d.name,
@@ -261,7 +286,14 @@ export default defineEventHandler(async (event) => {
       whatsNew: d.whatsNew || "",
       packageName: d.packageName?.trim() || null,
       minAndroidVersion: d.minAndroidVersion?.trim() || null,
-      developerName: d.developerName?.trim() || "SSE World Labs",
+      developerName: resolvedDevName,
+      organizationSlug: resolvedOrgSlug,
+      ownerUserId: sess.user.sub,
+      ownerUsername: sess.user.username || sess.user.name || null,
+      approvalStatus,
+      approvalNote: null,
+      approvedBy: isAdmin ? sess.user.username || sess.user.name || "SSE Admin" : null,
+      approvedAt: isAdmin ? now : null,
       contentRating: d.contentRating?.trim() || "Everyone",
       releasedAt: resolvedReleasedAt,
       tags: normalizeTags(d.tags),
@@ -284,11 +316,11 @@ export default defineEventHandler(async (event) => {
       releaseDownloadCounts: {},
       availablePlatforms: platforms.length > 0 ? platforms : ["android"],
       releases: manualReleases,
-      featured: d.featured,
-      recommended: d.recommended,
+      featured: isAdmin ? d.featured : false,
+      recommended: isAdmin ? d.recommended : false,
       published: d.published,
       totalDownloads: 0,
-      sortOrder: d.sortOrder,
+      sortOrder: isAdmin ? d.sortOrder : 100,
       createdBy: sess.user.sub,
       createdAt: parsedReleaseDate,
       updatedAt: now,
@@ -297,7 +329,7 @@ export default defineEventHandler(async (event) => {
     await apps.insertOne(doc);
     if (normalizedSync?.repo) invalidateGitHubRepoCache(normalizedSync.repo);
     setResponseStatus(event, 201);
-    return { ok: true, slug };
+    return { ok: true, slug, approvalStatus };
   }
 
   if (method === "PATCH") {
@@ -322,15 +354,31 @@ export default defineEventHandler(async (event) => {
       setResponseStatus(event, 404);
       return { error: "App not found." };
     }
+    if (!isAdmin && current.ownerUserId !== sess.user.sub) {
+      setResponseStatus(event, 403);
+      return { error: "You can only edit apps published by your organization." };
+    }
 
+    const org = await getDeveloperOrgByOwner(sess.user.sub);
     const updates: Record<string, unknown> = { updatedAt: new Date() };
+    if (!isAdmin && org) {
+      updates.developerName = org.name;
+      updates.organizationSlug = org.slug;
+    }
+    if (!isAdmin && current.approvalStatus === "rejected") {
+      updates.approvalStatus = "pending";
+      updates.approvalNote = null;
+    }
     if (d.name !== undefined) updates.name = d.name;
     if (d.tagline !== undefined) updates.tagline = d.tagline;
     if (d.description !== undefined) updates.description = d.description;
     if (d.whatsNew !== undefined) updates.whatsNew = d.whatsNew;
     if (d.packageName !== undefined) updates.packageName = d.packageName?.trim() || null;
     if (d.minAndroidVersion !== undefined) updates.minAndroidVersion = d.minAndroidVersion?.trim() || null;
-    if (d.developerName !== undefined) updates.developerName = d.developerName?.trim() || "SSE World Labs";
+    if (isAdmin && d.developerName !== undefined) {
+      updates.developerName = d.developerName?.trim() || "SSE World Labs";
+      updates.organizationSlug = slugifyApp(String(updates.developerName));
+    }
     if (d.contentRating !== undefined) updates.contentRating = d.contentRating?.trim() || "Everyone";
     if (d.releasedAt !== undefined) {
       const cleanRel = d.releasedAt?.trim() || "";
@@ -351,8 +399,8 @@ export default defineEventHandler(async (event) => {
     if (d.websiteUrl !== undefined) updates.websiteUrl = d.websiteUrl || null;
     if (d.githubUrl !== undefined) updates.githubUrl = d.githubUrl || null;
     if (d.screenshots !== undefined) updates.screenshots = sanitizeScreenshots(d.screenshots);
-    if (d.featured !== undefined) updates.featured = d.featured;
-    if (d.recommended !== undefined) updates.recommended = d.recommended;
+    if (isAdmin && d.featured !== undefined) updates.featured = d.featured;
+    if (isAdmin && d.recommended !== undefined) updates.recommended = d.recommended;
     if (d.published !== undefined) updates.published = d.published;
     if (d.sortOrder !== undefined) updates.sortOrder = d.sortOrder;
 
@@ -421,11 +469,16 @@ export default defineEventHandler(async (event) => {
     }
 
     const { apps } = await getApkCollections();
-    const res = await apps.deleteOne({ slug });
-    if (res.deletedCount === 0) {
+    const current = await apps.findOne({ slug });
+    if (!current) {
       setResponseStatus(event, 404);
       return { error: "App not found." };
     }
+    if (!isAdmin && current.ownerUserId !== sess.user.sub) {
+      setResponseStatus(event, 403);
+      return { error: "You can only delete apps published by your organization." };
+    }
+    await apps.deleteOne({ slug });
     return { ok: true, slug };
   }
 

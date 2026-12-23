@@ -508,6 +508,37 @@ export function serializeApkApp(
       typeof doc.developerName === "string" && doc.developerName.trim()
         ? doc.developerName.trim().slice(0, 80)
         : "SSE World Labs",
+    organizationSlug:
+      typeof doc.organizationSlug === "string" && doc.organizationSlug.trim()
+        ? doc.organizationSlug.trim().slice(0, 64)
+        : slugifyApp(
+            typeof doc.developerName === "string" && doc.developerName.trim()
+              ? doc.developerName
+              : "SSE World Labs"
+          ),
+    ownerUserId:
+      typeof doc.ownerUserId === "string" && doc.ownerUserId.trim()
+        ? doc.ownerUserId.trim()
+        : null,
+    ownerUsername:
+      typeof doc.ownerUsername === "string" && doc.ownerUsername.trim()
+        ? doc.ownerUsername.trim()
+        : null,
+    approvalStatus:
+      doc.approvalStatus === "pending" || doc.approvalStatus === "rejected"
+        ? doc.approvalStatus
+        : "approved",
+    approvalNote:
+      typeof doc.approvalNote === "string" && doc.approvalNote.trim()
+        ? doc.approvalNote.trim().slice(0, 500)
+        : null,
+    approvedBy:
+      typeof doc.approvedBy === "string" && doc.approvedBy.trim()
+        ? doc.approvedBy.trim()
+        : null,
+    approvedAt: doc.approvedAt
+      ? new Date(doc.approvedAt as string | Date).toISOString()
+      : null,
     contentRating:
       typeof doc.contentRating === "string" && doc.contentRating.trim()
         ? doc.contentRating.trim().slice(0, 40)
@@ -709,6 +740,7 @@ export async function listApkApps(opts?: {
   skipLiveSync?: boolean;
   includePrereleasesOverride?: boolean;
   fetchAllReleases?: boolean;
+  ownerUserId?: string;
 }): Promise<ApkAppDTO[]> {
   const includeRawUrls = Boolean(opts?.includeRawUrls);
   if (!isMongoConfigured()) {
@@ -718,7 +750,18 @@ export async function listApkApps(opts?: {
   try {
     await ensureSeededApps();
     const { apps } = await getApkCollections();
-    const filter = opts?.includeUnpublished ? {} : { published: { $ne: false } };
+    const filter: Record<string, unknown> = opts?.includeUnpublished
+      ? {}
+      : {
+          published: { $ne: false },
+          $or: [
+            { approvalStatus: "approved" },
+            { approvalStatus: { $exists: false } },
+          ],
+        };
+    if (opts?.ownerUserId) {
+      filter.ownerUserId = opts.ownerUserId;
+    }
     const docs = await apps
       .find(filter)
       .sort({ featured: -1, sortOrder: 1, updatedAt: -1 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
   ApkAppDTO,
+  DeveloperOrgDTO,
   CpuArch,
   FileFormat,
   PlatformId,
@@ -70,6 +71,118 @@ const whatsNew = ref("");
 const packageName = ref("");
 const minAndroidVersion = ref("Android 8.0+");
 const developerName = ref("SSE World Labs");
+const developerOrg = ref<DeveloperOrgDTO | null>(null);
+const loadingOrg = ref(true);
+const schemaRepoInput = ref("");
+const fetchingSchema = ref(false);
+const schemaSources = ref<string[]>([]);
+
+async function loadDeveloperOrg() {
+  if (!user.value) {
+    loadingOrg.value = false;
+    return;
+  }
+  loadingOrg.value = true;
+  try {
+    const res = await $fetch<{ organization: DeveloperOrgDTO | null }>(
+      "/api/studio/organization"
+    );
+    developerOrg.value = res.organization || null;
+    if (developerOrg.value && (!isEdit.value || !user.value.isAdmin)) {
+      developerName.value = developerOrg.value.name;
+    }
+  } catch {
+    developerOrg.value = null;
+  } finally {
+    loadingOrg.value = false;
+  }
+}
+
+watch(
+  () => [authLoading.value, user.value?.sub],
+  ([isLoading]) => {
+    if (!isLoading) void loadDeveloperOrg();
+  },
+  { immediate: true }
+);
+
+async function autoFetchAppSchema() {
+  const repoRaw = schemaRepoInput.value.trim() || syncRepo.value.trim() || githubUrl.value.trim();
+  if (!repoRaw) {
+    stepNotice.value = "Enter a GitHub repo (e.g. owner/repo or https://github.com/owner/repo) to auto-fetch schema.";
+    return;
+  }
+  fetchingSchema.value = true;
+  stepNotice.value = null;
+  try {
+    const res = await $fetch<{
+      ok: boolean;
+      repo: string;
+      sourcesFound: string[];
+      schema: {
+        name: string;
+        slug: string;
+        tagline: string;
+        description: string;
+        packageName: string;
+        minAndroidVersion: string;
+        category: string;
+        contentRating: string;
+        accent: string;
+        tags: string[];
+        websiteUrl: string;
+        githubUrl: string;
+        icon: string | null;
+        whatsNew: string;
+        releasedAt: string;
+        latestVersion: string;
+        availablePlatforms: PlatformId[];
+      };
+    }>("/api/admin/fetch-app-schema", {
+      method: "POST",
+      body: { repo: repoRaw },
+    });
+
+    if (res?.schema) {
+      const s = res.schema;
+      if (s.name && (!isEdit.value || !name.value.trim())) name.value = s.name;
+      if (s.slug && !isEdit.value) slug.value = s.slug;
+      if (s.tagline) tagline.value = s.tagline;
+      if (s.description) description.value = s.description;
+      if (s.packageName) packageName.value = s.packageName;
+      if (s.minAndroidVersion) minAndroidVersion.value = s.minAndroidVersion;
+      if (s.category) category.value = s.category;
+      if (s.contentRating) contentRating.value = s.contentRating;
+      if (s.accent) accent.value = s.accent;
+      if (s.tags?.length) tagsRaw.value = s.tags.join(", ");
+      if (s.websiteUrl) websiteUrl.value = s.websiteUrl;
+      if (s.githubUrl) githubUrl.value = s.githubUrl;
+      if (s.icon) icon.value = s.icon;
+      if (s.whatsNew) whatsNew.value = s.whatsNew;
+      if (s.releasedAt) releasedAt.value = s.releasedAt;
+      if (s.availablePlatforms?.length) {
+        availablePlatforms.value = s.availablePlatforms;
+      }
+      if (res.repo) {
+        syncEnabled.value = true;
+        syncRepo.value = res.repo;
+        schemaRepoInput.value = res.repo;
+      }
+      schemaSources.value = res.sourcesFound || [];
+      toast.add({
+        title: "App Schema Auto-Fetched",
+        description: `Loaded metadata from ${(res.sourcesFound || ["GitHub"]).join(", ")}.`,
+        color: "success",
+        icon: "i-lucide-sparkles",
+      });
+    }
+  } catch (err: any) {
+    stepNotice.value =
+      err?.data?.error || err?.message || "Could not auto-fetch app schema from GitHub.";
+  } finally {
+    fetchingSchema.value = false;
+  }
+}
 const contentRating = ref("Everyone");
 const releasedAt = ref(new Date().toISOString().slice(0, 10));
 const tagsRaw = ref("");
@@ -215,9 +328,9 @@ function createEmptyRelease(platform: PlatformId = "android"): EditableRelease {
 
 // Load existing app in edit mode
 watch(
-  () => [isEdit.value, props.editSlug, authLoading.value, user.value?.isAdmin],
-  async ([edit, slugParam, isLoading, isAdmin]) => {
-    if (!edit || !slugParam || isLoading || !isAdmin) return;
+  () => [isEdit.value, props.editSlug, authLoading.value, user.value?.sub],
+  async ([edit, slugParam, isLoading, userSub]) => {
+    if (!edit || !slugParam || isLoading || !userSub) return;
     loadingApp.value = true;
     try {
       const d = await $fetch<{ apps: ApkAppDTO[] }>("/api/admin/apps");
@@ -857,19 +970,35 @@ function updateReleaseNoteForDraft(val: string) {
 
 <template>
   <div class="mx-auto max-w-5xl space-y-6">
-    <div v-if="authLoading || loadingApp" class="space-y-4">
+    <div v-if="authLoading || loadingApp || loadingOrg" class="space-y-4">
       <USkeleton class="h-14 rounded-2xl" />
       <USkeleton class="h-96 rounded-2xl" />
     </div>
 
-    <UCard v-else-if="!user?.isAdmin" class="mx-auto mt-10 max-w-md py-8 text-center">
+    <UCard v-else-if="!user" class="mx-auto mt-10 max-w-md py-8 text-center">
       <div class="flex flex-col items-center gap-3">
-        <UIcon name="i-lucide-lock" class="size-9 text-error" />
-        <h1 class="text-lg font-black text-highlighted">Admin Access Required</h1>
+        <UIcon name="i-lucide-user-check" class="size-9 text-primary" />
+        <h1 class="text-lg font-black text-highlighted">Sign In Required</h1>
         <p class="text-xs text-muted">
-          Only SSE Admins or Heads can add or edit apps.
+          Sign in with your SSE Account to submit or edit apps in Publisher Studio.
         </p>
-        <UButton to="/" color="primary" label="Back to SSE Store" />
+        <UButton
+          to="/api/auth/login?next=/studio"
+          external
+          color="primary"
+          label="Sign In with SSE Account"
+        />
+      </div>
+    </UCard>
+
+    <UCard v-else-if="!user.isAdmin && !developerOrg" class="mx-auto mt-10 max-w-md py-8 text-center">
+      <div class="flex flex-col items-center gap-3">
+        <UIcon name="i-lucide-building-2" class="size-9 text-primary" />
+        <h1 class="text-lg font-black text-highlighted">Set Up Developer Organization</h1>
+        <p class="text-xs text-muted">
+          Before publishing apps to SSE Store, set up your Developer Organization name and profile in Studio.
+        </p>
+        <UButton to="/studio" color="primary" icon="i-lucide-arrow-right" label="Set Up Organization" />
       </div>
     </UCard>
 
@@ -959,6 +1088,47 @@ function updateReleaseNoteForDraft(val: string) {
           <h2 class="mt-0.5 text-lg font-black text-highlighted">
             App Identity, PNG Logo &amp; Description
           </h2>
+        </div>
+
+        <!-- Auto-Fetch App Schema from GitHub -->
+        <div class="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <UIcon name="i-lucide-sparkles" class="size-4 text-primary" />
+              <span class="text-xs font-extrabold text-highlighted">
+                Auto-Fetch App Schema from GitHub
+              </span>
+            </div>
+            <div v-if="schemaSources.length > 0" class="flex flex-wrap gap-1">
+              <UBadge
+                v-for="src in schemaSources"
+                :key="src"
+                color="primary"
+                variant="subtle"
+                size="xs"
+              >
+                {{ src }}
+              </UBadge>
+            </div>
+          </div>
+          <p class="text-[11px] text-muted">
+            Paste a GitHub repo to automatically read <code class="font-mono">sse-store.json</code>, <code class="font-mono">app.json</code>, <code class="font-mono">package.json</code>, repo info, and the latest release.
+          </p>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <UInput
+              v-model="schemaRepoInput"
+              icon="i-lucide-github"
+              placeholder="owner/repo or https://github.com/owner/repo"
+              class="flex-1"
+            />
+            <UButton
+              color="primary"
+              icon="i-lucide-wand-sparkles"
+              :loading="fetchingSchema"
+              label="Auto-Fetch Schema"
+              @click="autoFetchAppSchema"
+            />
+          </div>
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-12">
@@ -1273,12 +1443,16 @@ function updateReleaseNoteForDraft(val: string) {
           </div>
           <div>
             <label class="mb-1.5 block text-xs font-bold text-default">
-              Developer Name
+              Developer / Organization Name
             </label>
             <UInput
               v-model="developerName"
+              :disabled="!user?.isAdmin && Boolean(developerOrg)"
               placeholder="SSE World Labs"
             />
+            <p v-if="!user?.isAdmin && developerOrg" class="mt-1 text-[10px] text-muted">
+              Linked to your Developer Organization (/org/{{ developerOrg.slug }})
+            </p>
           </div>
           <div>
             <label class="mb-1.5 block text-xs font-bold text-default">
@@ -1300,8 +1474,8 @@ function updateReleaseNoteForDraft(val: string) {
           </div>
         </div>
 
-        <!-- Visibility & Recommended Badges -->
-        <div class="flex flex-wrap items-center gap-4 rounded-xl border border-default bg-muted/20 px-4 py-3">
+        <!-- Visibility & Recommended Badges (SSE Admins Only) -->
+        <div v-if="user?.isAdmin" class="flex flex-wrap items-center gap-4 rounded-xl border border-default bg-muted/20 px-4 py-3">
           <label class="flex items-center gap-2 text-xs font-bold text-default cursor-pointer">
             <input v-model="recommended" type="checkbox" class="rounded accent-emerald-500" />
             <span>Recommended (Editor's Choice)</span>

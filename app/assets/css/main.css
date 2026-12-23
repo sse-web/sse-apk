@@ -1,119 +1,12 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
-@theme {
-  --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-/* ==========================================================================
-   THEME 1: BENTO — Native App Store (Concept A)
-   ========================================================================== */
-:root,
-html[data-ui-theme="bento"] {
-  --ui-bg: #f8fafc;
-  --ui-bg-muted: #f1f5f9;
-  --ui-bg-elevated: #ffffff;
-  --ui-bg-accented: #e2e8f0;
-  --ui-border: rgba(15, 23, 42, 0.08);
-  --ui-border-muted: rgba(15, 23, 42, 0.05);
-  --ui-border-accented: rgba(15, 23, 42, 0.14);
-}
-
-.dark,
-html.dark[data-ui-theme="bento"] {
-  --ui-bg: #0b0c10;
-  --ui-bg-muted: #12141a;
-  --ui-bg-elevated: #161820;
-  --ui-bg-accented: #1f222d;
-  --ui-border: rgba(255, 255, 255, 0.075);
-  --ui-border-muted: rgba(255, 255, 255, 0.05);
-  --ui-border-accented: rgba(255, 255, 255, 0.14);
-}
-
-/* ==========================================================================
-   THEME 2: LINEAR — Developer Precision (Concept B)
-   ========================================================================== */
-html[data-ui-theme="linear"] {
-  --ui-bg: #ffffff;
-  --ui-bg-muted: #fafafa;
-  --ui-bg-elevated: #ffffff;
-  --ui-bg-accented: #f4f4f5;
-  --ui-border: #e4e4e7;
-  --ui-border-muted: #f4f4f5;
-  --ui-border-accented: #d4d4d8;
-}
-
-html.dark[data-ui-theme="linear"] {
-  --ui-bg: #09090b;
-  --ui-bg-muted: #0d0d10;
-  --ui-bg-elevated: #111114;
-  --ui-bg-accented: #18181c;
-  --ui-border: rgba(255, 255, 255, 0.09);
-  --ui-border-muted: rgba(255, 255, 255, 0.06);
-  --ui-border-accented: rgba(255, 255, 255, 0.16);
-}
-
-/* ==========================================================================
-   THEME 3: EXPRESSIVE — Ambient Aurora & Soft Tactile Cards (Concept C)
-   ========================================================================== */
-html[data-ui-theme="expressive"] {
-  --ui-bg: #f6f5fa;
-  --ui-bg-muted: #edeaf6;
-  --ui-bg-elevated: #ffffff;
-  --ui-bg-accented: #e5e0f5;
-  --ui-border: rgba(124, 58, 237, 0.11);
-  --ui-border-muted: rgba(124, 58, 237, 0.07);
-  --ui-border-accented: rgba(124, 58, 237, 0.24);
-}
-
-html.dark[data-ui-theme="expressive"] {
-  --ui-bg: #0b0a12;
-  --ui-bg-muted: #141220;
-  --ui-bg-elevated: #191628;
-  --ui-bg-accented: #241f38;
-  --ui-border: rgba(167, 139, 250, 0.13);
-  --ui-border-muted: rgba(167, 139, 250, 0.08);
-  --ui-border-accented: rgba(167, 139, 250, 0.26);
-}
-
 html {
   scroll-behavior: smooth;
 }
 
 body {
-  background-color: var(--ui-bg);
-  color: var(--ui-text);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
-}
-
-/* Linear precision top radial emerald spotlight + subtle grid */
-.linear-spotlight {
-  background-image:
-    radial-gradient(60% 380px at 50% -60px, rgba(16, 185, 129, 0.11), transparent 72%),
-    linear-gradient(to right, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
-  background-size: 100% 100%, 36px 36px, 36px 36px;
-  background-position: top center, top center, top center;
-}
-.dark .linear-spotlight {
-  background-image:
-    radial-gradient(60% 380px at 50% -60px, rgba(16, 185, 129, 0.17), transparent 72%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-}
-
-/* Expressive floating glassmorphic mobile dock */
-.expressive-dock {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  box-shadow: 0 12px 36px -8px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(124, 58, 237, 0.16);
-}
-.dark .expressive-dock {
-  background: rgba(25, 22, 40, 0.84);
-  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(167, 139, 250, 0.24);
 }
 
 /* Shiki dual-theme code blocks */
@@ -124,10 +17,6 @@ body {
   font-size: 0.78rem;
   line-height: 1.65;
   background: transparent !important;
-}
-
-.sse-shiki-block code {
-  font-family: var(--font-mono);
 }
 
 .no-scrollbar::-webkit-scrollbar {
