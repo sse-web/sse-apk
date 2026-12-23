@@ -1,3 +1,0 @@
-<template>
-  <StoreView />
-</template>

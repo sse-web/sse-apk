@@ -1,34 +1,24 @@
-# SSE Store (Nuxt 4 + Nuxt UI v4) — v3.0.0
+# SSE APK v2.0
 
-Official app distribution hub for the SSE ecosystem, built with **Nuxt 4**, **Nuxt UI v4 (`@nuxt/ui`)**, **Tailwind CSS v4**, and **Nitro** serverless APIs.
+Official multi-platform APK, EXE, DMG, Linux, and IPA distribution portal for **SSE World** with **Live GitHub Releases Auto-Fetch**, **Multi-App / Edition Filtering** (e.g. FocusFlow & FocusFlow Lite), **Deduplicated Collapsible Shiki Release Notes**, **QR Code Mobile Transfer**, and **Login-Gated `/api/download` Streaming**.
 
-## 3 Switchable UI Themes (Zero Code Changes Needed)
+## Highlights
+- **Live GitHub Releases Auto-Fetch (`src/lib/github-sync.ts`):** Zero MongoDB bloat — link any `owner/repo` with ETag (`If-None-Match`) caching, format filters (`.apk` ON / `.aab` OFF by default), and Include/Exclude filename keyword rules so one GitHub release can cleanly power both **FocusFlow** and **FocusFlow Lite** (as separate apps OR as Edition pills inside one app).
+- **Version-Grouped UI & Collapsible Shiki Release Notes:** Files are grouped by version (`v2.4.0`) with a single collapsible Markdown + Shiki release notes accordion per version — never duplicated across every `.apk`/`.aab` file.
+- **Edition & Format Filtering:** Auto-detects `Standard`, `Lite`, `Pro`, `Beta`, `Debug`, etc. from filenames and prioritizes directly installable `.apk` builds over `.aab` Play Store bundles.
+- **Instant GitHub Release Webhook (`/api/webhooks/github`):** Optional HMAC-SHA256 verified webhook plus 1-click **Sync GitHub** buttons in Studio and App pages.
+- **Offline QR Code Transfer Modal (`QrDownloadModal.tsx`):** Scan from your Android/iOS phone when browsing on Desktop.
+- **Login-Gated `/api/download` Streaming Proxy:** Streams files directly from SSE APK with Range resume support, download counters for both auto-fetched and manual builds, and personal download history (`/downloads`).
 
-Switch between all three complete UI experiences anytime — via URL, the built-in **UI Style switcher** in the header/sidebar, or the `NUXT_PUBLIC_DEFAULT_UI_THEME` environment variable:
-
-| Theme | Route | Description |
-| --- | --- | --- |
-| **Native Bento** | `/bento` | Airy App Store storefront, 4-column horizontal stats strip, inline Download + QR/Share row, clean mobile bottom tabs |
-| **Linear Precision** | `/linear` | Razor-thin 1px hairline developer hub, subtle emerald spotlight, 2-column sticky sidebar + release timeline, monochrome primary CTAs |
-| **Expressive Aurora** | `/expressive` | Ambient icon-tinted hero banners, desktop left sidebar, soft rounded cards, and floating glassmorphic mobile bottom dock |
-
-Visiting `/bento`, `/linear`, or `/expressive` saves the selection in a persistent SSR-safe cookie (`sse_ui_theme`) so every page (`/app/[slug]`, `/downloads`, `/studio`) stays in that UI style.
-
-To change the site-wide default on Vercel without editing any file, set:
-```bash
-NUXT_PUBLIC_DEFAULT_UI_THEME=bento   # or linear, or expressive
-```
-
-## Quick Start
-
+## Setup
 ```bash
 npm install
-cp .env.example .env
-npm run dev
-```
-
-## Production Build
-
-```bash
+cp .env.example .env.local
+npm run typecheck
 npm run build
 ```
+
+## In-app delta updates
+Apps can update themselves through this site with small patches instead of full downloads. See [`docs/IN-APP-UPDATES.md`](docs/IN-APP-UPDATES.md).
+- `GET /api/updates/<slug>?edition=…&version=…&code=…` answers with the newest version, the full APK and patches.
+- `GET /api/updates/<slug>/file?…` redirects to the file on GitHub.
