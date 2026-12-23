@@ -1,0 +1,439 @@
+@import "tailwindcss";
+
+:root,
+html.dark {
+  color-scheme: dark;
+  --apk-bg: #080c15;
+  --apk-card: #111827;
+  --apk-card-solid: #111827;
+  --apk-card-elevated: #162033;
+  --apk-inset: #0b1120;
+  --apk-inset-hover: #131d31;
+  --apk-border: rgba(148, 163, 184, 0.18);
+  --apk-border-strong: rgba(148, 163, 184, 0.32);
+  --apk-text-primary: #f8fafc;
+  --apk-text-secondary: #cbd5e1;
+  --apk-text-muted: #94a3b8;
+  --apk-nav-bg: rgba(8, 12, 21, 0.88);
+  --apk-menu: #111827;
+  --apk-hover: rgba(16, 185, 129, 0.12);
+  --apk-btn: #162033;
+  --apk-btn-border: rgba(148, 163, 184, 0.25);
+  --apk-card-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px -12px rgba(0, 0, 0, 0.65);
+  --apk-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.78);
+  --apk-grid-dot: rgba(148, 163, 184, 0.07);
+
+  /* Adaptive Semantic Accents (Dark) */
+  --apk-emerald-text: #34d399;
+  --apk-emerald-bg: rgba(16, 185, 129, 0.14);
+  --apk-emerald-border: rgba(16, 185, 129, 0.38);
+
+  --apk-cyan-text: #22d3ee;
+  --apk-cyan-bg: rgba(6, 182, 212, 0.14);
+  --apk-cyan-border: rgba(6, 182, 212, 0.36);
+
+  --apk-amber-text: #fbbf24;
+  --apk-amber-bg: rgba(245, 158, 11, 0.14);
+  --apk-amber-border: rgba(245, 158, 11, 0.38);
+
+  --apk-rose-text: #fb7185;
+  --apk-rose-bg: rgba(244, 63, 94, 0.14);
+  --apk-rose-border: rgba(244, 63, 94, 0.4);
+
+  --apk-sky-text: #38bdf8;
+  --apk-sky-bg: rgba(14, 165, 233, 0.14);
+  --apk-sky-border: rgba(14, 165, 233, 0.36);
+
+  --apk-indigo-text: #a5b4fc;
+  --apk-indigo-bg: rgba(99, 102, 241, 0.16);
+  --apk-indigo-border: rgba(99, 102, 241, 0.38);
+
+  --apk-neutral-text: #cbd5e1;
+  --apk-neutral-bg: rgba(148, 163, 184, 0.12);
+  --apk-neutral-border: rgba(148, 163, 184, 0.25);
+
+  --apk-latest-bg: linear-gradient(180deg, rgba(16, 185, 129, 0.09) 0%, rgba(17, 24, 39, 0.98) 28%);
+  --apk-latest-border: rgba(16, 185, 129, 0.48);
+  --apk-hero-bg:
+    radial-gradient(640px circle at 8% 0%, rgba(16, 185, 129, 0.15), transparent 55%),
+    radial-gradient(540px circle at 92% 10%, rgba(14, 165, 233, 0.13), transparent 55%),
+    #111827;
+}
+
+html.light {
+  color-scheme: light;
+  --apk-bg: #edf1f7;
+  --apk-card: #ffffff;
+  --apk-card-solid: #ffffff;
+  --apk-card-elevated: #ffffff;
+  --apk-inset: #f4f7fb;
+  --apk-inset-hover: #e8eef6;
+  --apk-border: #d5deea;
+  --apk-border-strong: #b9c6d8;
+  --apk-text-primary: #0f172a;
+  --apk-text-secondary: #334155;
+  --apk-text-muted: #5b6b82;
+  --apk-nav-bg: rgba(255, 255, 255, 0.94);
+  --apk-menu: #ffffff;
+  --apk-hover: rgba(16, 185, 129, 0.09);
+  --apk-btn: #f8fafc;
+  --apk-btn-border: #cbd5e1;
+  --apk-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px -10px rgba(15, 23, 42, 0.1);
+  --apk-shadow: 0 20px 44px -12px rgba(15, 23, 42, 0.2);
+  --apk-grid-dot: rgba(15, 23, 42, 0.055);
+
+  /* Adaptive Semantic Accents (Light — WCAG AA/AAA High Contrast) */
+  --apk-emerald-text: #047857;
+  --apk-emerald-bg: #ecfdf5;
+  --apk-emerald-border: #6ee7b7;
+
+  --apk-cyan-text: #0e7490;
+  --apk-cyan-bg: #ecfeff;
+  --apk-cyan-border: #67e8f9;
+
+  --apk-amber-text: #b45309;
+  --apk-amber-bg: #fffbeb;
+  --apk-amber-border: #fcd34d;
+
+  --apk-rose-text: #be123c;
+  --apk-rose-bg: #fff1f2;
+  --apk-rose-border: #fda4af;
+
+  --apk-sky-text: #0369a1;
+  --apk-sky-bg: #f0f9ff;
+  --apk-sky-border: #7dd3fc;
+
+  --apk-indigo-text: #4338ca;
+  --apk-indigo-bg: #eef2ff;
+  --apk-indigo-border: #a5b4fc;
+
+  --apk-neutral-text: #334155;
+  --apk-neutral-bg: #f1f5f9;
+  --apk-neutral-border: #cbd5e1;
+
+  --apk-latest-bg: linear-gradient(180deg, #ecfdf5 0%, #ffffff 28%);
+  --apk-latest-border: #10b981;
+  --apk-hero-bg:
+    radial-gradient(640px circle at 8% 0%, rgba(16, 185, 129, 0.11), transparent 55%),
+    radial-gradient(540px circle at 92% 10%, rgba(14, 165, 233, 0.1), transparent 55%),
+    #ffffff;
+}
+
+html {
+  background-color: var(--apk-bg);
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--apk-bg);
+  background-image: radial-gradient(var(--apk-grid-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--apk-text-primary);
+  min-height: 100vh;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@keyframes apkPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.apk-pop-in {
+  animation: apkPopIn 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ==================== SURFACES ==================== */
+.apk-card {
+  background: var(--apk-card);
+  border: 1px solid var(--apk-border);
+  box-shadow: var(--apk-card-shadow);
+}
+
+.apk-card-solid {
+  background: var(--apk-card-solid);
+  border: 1px solid var(--apk-border);
+  box-shadow: var(--apk-card-shadow);
+}
+
+.apk-card-elevated {
+  background: var(--apk-card-elevated);
+  border: 1px solid var(--apk-border-strong);
+  box-shadow: var(--apk-card-shadow);
+}
+
+.apk-inset {
+  background: var(--apk-inset);
+  border: 1px solid var(--apk-border);
+}
+
+.apk-hero {
+  background: var(--apk-hero-bg);
+  border: 1px solid var(--apk-border-strong);
+  box-shadow: var(--apk-card-shadow);
+}
+
+.apk-latest-card {
+  background: var(--apk-latest-bg);
+  border: 1.5px solid var(--apk-latest-border);
+  box-shadow: var(--apk-card-shadow);
+}
+
+.apk-deprecated-card {
+  background: var(--apk-card);
+  border: 1px solid var(--apk-rose-border);
+  box-shadow: var(--apk-card-shadow);
+}
+
+.apk-nav {
+  background: var(--apk-nav-bg);
+  border-bottom: 1px solid var(--apk-border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.apk-menu {
+  background: var(--apk-menu);
+  border: 1px solid var(--apk-border-strong);
+  box-shadow: var(--apk-shadow);
+}
+
+/* ==================== TYPOGRAPHY & ACCENTS ==================== */
+.apk-text-primary {
+  color: var(--apk-text-primary);
+}
+.apk-text-secondary {
+  color: var(--apk-text-secondary);
+}
+.apk-text-muted {
+  color: var(--apk-text-muted);
+}
+
+.apk-accent-emerald {
+  color: var(--apk-emerald-text);
+}
+.apk-accent-cyan {
+  color: var(--apk-cyan-text);
+}
+.apk-accent-amber {
+  color: var(--apk-amber-text);
+}
+.apk-accent-rose {
+  color: var(--apk-rose-text);
+}
+.apk-accent-sky {
+  color: var(--apk-sky-text);
+}
+.apk-accent-indigo {
+  color: var(--apk-indigo-text);
+}
+
+.apk-link {
+  color: var(--apk-emerald-text);
+  transition: opacity 140ms ease;
+}
+.apk-link:hover {
+  text-decoration: underline;
+}
+
+/* ==================== SEMANTIC BADGES ==================== */
+.apk-badge-latest {
+  background: var(--apk-emerald-bg);
+  border: 1px solid var(--apk-emerald-border);
+  color: var(--apk-emerald-text);
+}
+
+.apk-badge-prerelease {
+  background: var(--apk-amber-bg);
+  border: 1px solid var(--apk-amber-border);
+  color: var(--apk-amber-text);
+}
+
+.apk-badge-deprecated {
+  background: var(--apk-rose-bg);
+  border: 1px solid var(--apk-rose-border);
+  color: var(--apk-rose-text);
+}
+
+.apk-badge-previous {
+  background: var(--apk-neutral-bg);
+  border: 1px solid var(--apk-neutral-border);
+  color: var(--apk-neutral-text);
+}
+
+.apk-badge-edition {
+  background: var(--apk-cyan-bg);
+  border: 1px solid var(--apk-cyan-border);
+  color: var(--apk-cyan-text);
+}
+
+.apk-badge-live {
+  background: var(--apk-sky-bg);
+  border: 1px solid var(--apk-sky-border);
+  color: var(--apk-sky-text);
+}
+
+.apk-badge-indigo {
+  background: var(--apk-indigo-bg);
+  border: 1px solid var(--apk-indigo-border);
+  color: var(--apk-indigo-text);
+}
+
+/* ==================== INTERACTIVE CONTROLS ==================== */
+.apk-icon-btn {
+  background: var(--apk-btn);
+  border: 1px solid var(--apk-btn-border);
+  color: var(--apk-text-secondary);
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.apk-icon-btn:hover {
+  border-color: var(--apk-emerald-border);
+  color: var(--apk-text-primary);
+  background: var(--apk-inset-hover);
+}
+
+.apk-btn-primary {
+  background: #059669;
+  color: #ffffff;
+  border: 1px solid #047857;
+  box-shadow: 0 6px 18px -6px rgba(5, 150, 105, 0.45);
+  transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+}
+.apk-btn-primary:hover:not(:disabled) {
+  background: #10b981;
+  box-shadow: 0 8px 22px -6px rgba(16, 185, 129, 0.5);
+}
+.apk-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.apk-btn-secondary {
+  background: var(--apk-btn);
+  border: 1px solid var(--apk-btn-border);
+  color: var(--apk-text-primary);
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+.apk-btn-secondary:hover:not(:disabled) {
+  border-color: var(--apk-emerald-border);
+  background: var(--apk-inset-hover);
+}
+
+.apk-btn-danger {
+  background: var(--apk-rose-bg);
+  border: 1px solid var(--apk-rose-border);
+  color: var(--apk-rose-text);
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+.apk-btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.apk-btn-disabled {
+  background: var(--apk-rose-bg);
+  border: 1px dashed var(--apk-rose-border);
+  color: var(--apk-rose-text);
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+.apk-pill {
+  background: var(--apk-inset);
+  border: 1px solid var(--apk-border);
+  color: var(--apk-text-secondary);
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.apk-pill:hover {
+  border-color: var(--apk-border-strong);
+  color: var(--apk-text-primary);
+  background: var(--apk-inset-hover);
+}
+
+.apk-pill-active {
+  background: var(--apk-emerald-bg);
+  border: 1px solid var(--apk-emerald-border);
+  color: var(--apk-emerald-text);
+}
+
+.apk-pill-cyan-active {
+  background: var(--apk-cyan-bg);
+  border: 1px solid var(--apk-cyan-border);
+  color: var(--apk-cyan-text);
+}
+
+.apk-pill-amber-active {
+  background: var(--apk-amber-bg);
+  border: 1px solid var(--apk-amber-border);
+  color: var(--apk-amber-text);
+}
+
+.apk-pill-rose-active {
+  background: var(--apk-rose-bg);
+  border: 1px solid var(--apk-rose-border);
+  color: var(--apk-rose-text);
+}
+
+.apk-input {
+  background: var(--apk-inset);
+  border: 1px solid var(--apk-border-strong);
+  color: var(--apk-text-primary);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.apk-input::placeholder {
+  color: var(--apk-text-muted);
+  opacity: 0.85;
+}
+
+.apk-input:focus {
+  outline: none;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.apk-row {
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+.apk-row:hover {
+  background-color: var(--apk-hover);
+}
+
+.apk-divider {
+  border-color: var(--apk-border);
+}
+
+.apk-code-header {
+  background: var(--apk-inset);
+  border-bottom: 1px solid var(--apk-border);
+}
+
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Shiki Markdown Code Blocks */
+.apk-shiki-container pre.shiki {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+html.dark .apk-shiki-container pre.shiki {
+  background-color: #011627 !important;
+}
+html.light .apk-shiki-container pre.shiki {
+  background-color: #fafafa !important;
+}
