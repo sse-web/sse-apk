@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppIconBadge } from "@/components/AppIconBadge";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { pickBestReleaseForPlatform } from "@/lib/platforms";
+import { formatCount } from "@/lib/detect-os";
 import type { ApkAppDTO, PlatformId } from "@/lib/types";
 
 function stripMarkdownPreview(raw: string): string {
@@ -54,57 +55,57 @@ export function AppCard({
   return (
     <Link
       href={href}
-      className="apk-card group flex flex-col justify-between gap-3.5 rounded-2xl p-4 no-underline transition duration-150 hover:-translate-y-0.5"
+      className="apk-store-card group flex flex-col justify-between gap-4 rounded-3xl p-5 no-underline"
     >
       <div className="space-y-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <AppIconBadge
             name={app.name}
             accent={app.accent}
             icon={app.icon}
             iconSvg={app.iconSvg}
-            size="md"
+            size="lg"
           />
 
           <div className="min-w-0 flex-1">
-            <h3 className="apk-text-primary truncate text-[15px] font-black tracking-tight group-hover:underline">
+            <h3 className="apk-display apk-text-primary truncate text-[17px] font-semibold">
               {app.name}
             </h3>
-            <p className="apk-text-secondary mt-0.5 truncate text-xs">
+            <p className="apk-text-secondary mt-0.5 truncate text-[13px]">
               {app.tagline || app.category}
             </p>
           </div>
 
-          <span className="apk-badge-latest shrink-0 rounded-full px-4 py-1.5 text-xs font-extrabold transition group-hover:brightness-110">
+          <span className="apk-badge-latest shrink-0 rounded-full px-4 py-1.5 text-[13px] font-bold transition group-hover:brightness-110">
             Get
           </span>
         </div>
 
         {cleanDesc && (
-          <p className="apk-text-secondary line-clamp-2 text-xs leading-relaxed">
+          <p className="apk-text-secondary line-clamp-2 text-[13px] leading-relaxed">
             {cleanDesc}
           </p>
         )}
       </div>
 
-      <div className="apk-divider flex items-center justify-between gap-2 border-t pt-3 text-[11px]">
-        <div className="apk-text-muted flex items-center gap-1.5 font-mono">
+      <div className="apk-divider flex items-center justify-between gap-2 border-t pt-3.5 text-xs">
+        <div className="apk-text-muted flex items-center gap-1.5">
           {latestRelease && (
             <>
-              <span className="apk-text-secondary font-bold">
+              <span className="apk-text-secondary font-mono font-semibold">
                 v{latestRelease.version}
               </span>
-              <span>·</span>
+              <span aria-hidden="true">·</span>
             </>
           )}
           <span>
-            {app.totalDownloads} download{app.totalDownloads === 1 ? "" : "s"}
+            {formatCount(app.totalDownloads)} download{app.totalDownloads === 1 ? "" : "s"}
           </span>
         </div>
 
-        <div className="apk-text-muted flex items-center gap-2">
-          {app.availablePlatforms.slice(0, 4).map((plat) => (
-            <PlatformIcon key={plat} platform={plat} className="h-3.5 w-3.5" />
+        <div className="apk-text-muted flex items-center gap-2.5">
+          {app.availablePlatforms.slice(0, 5).map((plat) => (
+            <PlatformIcon key={plat} platform={plat} className="h-4 w-4" />
           ))}
         </div>
       </div>

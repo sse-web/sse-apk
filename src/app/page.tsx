@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { Package, Search, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Package, Search, X } from "lucide-react";
 import { AppCard } from "@/components/AppCard";
-import { AppIconBadge } from "@/components/AppIconBadge";
+import { FeaturedHero } from "@/components/FeaturedHero";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { PLATFORMS } from "@/lib/platforms";
 import type { ApkAppDTO, PlatformId } from "@/lib/types";
@@ -17,6 +16,7 @@ export default function HomePage() {
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId | "all">("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -48,196 +48,173 @@ export default function HomePage() {
     return () => window.clearTimeout(t);
   }, [loadCatalog]);
 
-  const recommendedApps = useMemo(() => {
-    const curated = apps.filter((a) => a.recommended || a.featured);
-    return curated.length > 0 ? curated : apps.slice(0, 6);
+  // Ctrl/Cmd + K or "/" focuses search.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  const featuredApp = useMemo(() => {
+    const curated = apps.find((a) => a.featured) || apps.find((a) => a.recommended);
+    return curated || apps[0] || null;
   }, [apps]);
 
-  const showRecommended =
-    !loading &&
-    recommendedApps.length > 0 &&
-    !query.trim() &&
-    selectedPlatform === "all" &&
-    categoryFilter === "all";
+  const isFiltering =
+    Boolean(query.trim()) || selectedPlatform !== "all" || categoryFilter !== "all";
+  const showFeatured = !loading && !isFiltering && featuredApp !== null;
 
   return (
-    <div className="space-y-5">
-      {/* Compact Header (Hero Section Removed) */}
-      <div className="space-y-1">
-        <h1 className="apk-text-primary text-2xl font-black tracking-tight sm:text-3xl">
-          App Store
-        </h1>
-        <p className="apk-text-secondary text-xs sm:text-sm">
-          Verified builds for Android and all platforms.
-        </p>
-      </div>
+    <div className="space-y-8 sm:space-y-10">
+      {showFeatured && featuredApp ? (
+        <div className="pt-2 sm:pt-6">
+          <FeaturedHero app={featuredApp} />
+        </div>
+      ) : (
+        <div className="space-y-1 pt-1">
+          <h1 className="apk-display apk-text-primary text-3xl font-bold sm:text-4xl">
+            {isFiltering ? "Search results" : "SSE Store"}
+          </h1>
+          <p className="apk-text-secondary text-sm">
+            Verified builds for Android, Windows, macOS, Linux and iOS.
+          </p>
+        </div>
+      )}
 
-      {/* Search Bar */}
-      <div className="relative">
-        <Search className="apk-text-muted pointer-events-none absolute left-3.5 top-3 h-4 w-4" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search apps..."
-          className="apk-input w-full rounded-xl py-2.5 pl-10 pr-9 text-sm"
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => setQuery("")}
-            aria-label="Clear search"
-            className="apk-text-muted absolute right-3 top-2.5 cursor-pointer p-0.5"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+      <section className="space-y-4" aria-label="All apps">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="apk-display apk-text-primary text-xl font-semibold sm:text-2xl">
+            {isFiltering ? `${apps.length} app${apps.length === 1 ? "" : "s"} found` : "All apps"}
+          </h2>
+        </div>
 
-      {/* Platform Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setSelectedPlatform("all")}
-          className={`shrink-0 cursor-pointer rounded-full px-4 py-2 text-xs font-extrabold transition ${
-            selectedPlatform === "all" ? "apk-btn-primary" : "apk-pill"
-          }`}
-        >
-          All Platforms
-        </button>
-        {PLATFORMS.map((plat) => {
-          const active = selectedPlatform === plat.id;
-          return (
+        {/* Search */}
+        <div className="relative">
+          <Search className="apk-text-muted pointer-events-none absolute left-4 top-3.5 h-[18px] w-[18px]" />
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search apps, versions, platforms"
+            aria-label="Search apps"
+            className="apk-input h-12 w-full rounded-2xl pl-11 pr-20 text-[15px]"
+          />
+          {query ? (
             <button
-              key={plat.id}
               type="button"
-              onClick={() => setSelectedPlatform(active ? "all" : plat.id)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition ${
-                active ? "apk-btn-primary" : "apk-pill"
-              }`}
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="apk-text-muted absolute right-3.5 top-3.5 cursor-pointer p-0.5"
             >
-              <PlatformIcon platform={plat.id} className="h-3.5 w-3.5 shrink-0" />
-              <span>{plat.shortLabel}</span>
+              <X className="h-5 w-5" />
             </button>
-          );
-        })}
-      </div>
+          ) : (
+            <kbd className="apk-text-muted absolute right-3.5 top-3.5 hidden rounded-md border px-1.5 py-0.5 text-[11px] sm:block apk-divider">
+              Ctrl K
+            </kbd>
+          )}
+        </div>
 
-      {/* Category Filter Pills */}
-      {categories.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {/* Platform chips */}
+        <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           <button
             type="button"
-            onClick={() => setCategoryFilter("all")}
-            className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-              categoryFilter === "all"
-                ? "apk-inset apk-text-primary"
-                : "apk-text-muted hover:opacity-80"
+            onClick={() => setSelectedPlatform("all")}
+            aria-pressed={selectedPlatform === "all"}
+            className={`h-9 shrink-0 cursor-pointer rounded-[10px] px-3.5 text-[13px] font-medium ${
+              selectedPlatform === "all" ? "apk-chip apk-chip-on" : "apk-chip"
             }`}
           >
-            All Categories
+            All platforms
           </button>
-          {categories.map((cat) => {
-            const active = categoryFilter === cat;
+          {PLATFORMS.map((plat) => {
+            const active = selectedPlatform === plat.id;
             return (
               <button
-                key={cat}
+                key={plat.id}
                 type="button"
-                onClick={() => setCategoryFilter(active ? "all" : cat)}
-                className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  active
-                    ? "apk-inset apk-text-primary"
-                    : "apk-text-muted hover:opacity-80"
+                onClick={() => setSelectedPlatform(active ? "all" : plat.id)}
+                aria-pressed={active}
+                className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-[10px] px-3.5 text-[13px] font-medium ${
+                  active ? "apk-chip apk-chip-on" : "apk-chip"
                 }`}
               >
-                {cat}
+                <PlatformIcon platform={plat.id} className="h-4 w-4 shrink-0" />
+                {plat.shortLabel}
               </button>
             );
           })}
-        </div>
-      )}
 
-      {/* Recommended For You Horizontal Strip */}
-      {showRecommended && (
-        <section className="space-y-3 pt-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="apk-text-primary inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider">
-              <Sparkles className="apk-accent-emerald h-3.5 w-3.5" />
-              Recommended For You
-            </div>
-            <span className="apk-text-muted text-[11px] font-semibold">
-              Curated SSE Apps
-            </span>
-          </div>
-
-          <div className="flex gap-3 overflow-x-auto pb-1">
-            {recommendedApps.map((app) => (
-              <Link
-                key={app.slug}
-                href={`/app/${encodeURIComponent(app.slug)}`}
-                className="apk-card flex w-68 shrink-0 items-center gap-3 rounded-2xl p-3.5 no-underline transition hover:-translate-y-0.5 sm:w-72"
-              >
-                <AppIconBadge
-                  name={app.name}
-                  accent={app.accent}
-                  icon={app.icon}
-                  iconSvg={app.iconSvg}
-                  size="md"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="apk-text-primary truncate text-sm font-black">
-                    {app.name}
-                  </div>
-                  <div className="apk-text-secondary mt-0.5 truncate text-xs">
-                    {app.tagline || app.category}
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Apps List / Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((n) => (
-            <div key={n} className="apk-card h-36 animate-pulse rounded-2xl" />
-          ))}
-        </div>
-      ) : apps.length === 0 ? (
-        <div className="apk-card rounded-2xl p-10 text-center">
-          <Package className="apk-accent-emerald mx-auto h-9 w-9" />
-          <h2 className="apk-text-primary mt-3 text-sm font-black">
-            No matching apps found
-          </h2>
-          <p className="apk-text-muted mt-1 text-xs">
-            Try clearing your search or switching platform filters.
-          </p>
-          {(selectedPlatform !== "all" || categoryFilter !== "all" || query.trim()) && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedPlatform("all");
-                setCategoryFilter("all");
-                setQuery("");
-              }}
-              className="apk-btn-primary mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold"
-            >
-              Show All Apps
-            </button>
+          {categories.length > 0 && (
+            <>
+              <span className="apk-divider mx-1 hidden h-5 shrink-0 border-l sm:block" />
+              {categories.map((cat) => {
+                const active = categoryFilter === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(active ? "all" : cat)}
+                    aria-pressed={active}
+                    className={`h-9 shrink-0 cursor-pointer rounded-[10px] px-3.5 text-[13px] font-medium ${
+                      active ? "apk-chip apk-chip-on" : "apk-chip"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </>
           )}
         </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-          {apps.map((app) => (
-            <AppCard
-              key={app.slug}
-              app={app}
-              preferredPlatform={selectedPlatform === "all" ? null : selectedPlatform}
-            />
-          ))}
-        </div>
-      )}
+
+        {/* Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((n) => (
+              <div key={n} className="apk-card h-36 animate-pulse rounded-3xl" />
+            ))}
+          </div>
+        ) : apps.length === 0 ? (
+          <div className="apk-card rounded-3xl p-10 text-center">
+            <Package className="apk-accent-emerald mx-auto h-9 w-9" />
+            <h3 className="apk-text-primary mt-3 text-base font-semibold">No apps match</h3>
+            <p className="apk-text-muted mt-1 text-sm">
+              Clear the search or pick a different platform.
+            </p>
+            {isFiltering && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPlatform("all");
+                  setCategoryFilter("all");
+                  setQuery("");
+                }}
+                className="apk-btn-primary mt-5 inline-flex cursor-pointer items-center rounded-xl px-5 py-2.5 text-sm"
+              >
+                Show all apps
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {apps.map((app) => (
+              <AppCard
+                key={app.slug}
+                app={app}
+                preferredPlatform={selectedPlatform === "all" ? null : selectedPlatform}
+              />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

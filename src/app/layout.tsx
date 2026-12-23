@@ -16,8 +16,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#080c15" },
-    { media: "(prefers-color-scheme: light)", color: "#edf1f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0e17" },
+    { media: "(prefers-color-scheme: light)", color: "#eef1f8" },
   ],
 };
 
@@ -37,7 +37,7 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <TopNavbar />
-            <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-14">
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6 md:pb-16">
               {children}
             </main>
             <footer className="apk-divider apk-card-solid mt-auto hidden border-x-0 border-b-0 border-t py-6 shadow-none md:block">

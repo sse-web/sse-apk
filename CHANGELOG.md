@@ -2,6 +2,21 @@
 
 All notable changes to **SSE APK** are documented in this file.
 
+## [4.2.0] - 2026-12-23
+
+### Changed
+- **Premium store redesign (laptop + mobile):** new ink-and-azure palette with a brass "verified" accent, replacing the emerald theme. Colours are remapped at the root (`src/app/globals.css`, including the Tailwind `emerald`/`teal` scale), so every page - app details, Downloads, Studio, sign-in - picks up the new look.
+- **Home page (`src/app/page.tsx`):** a featured app now opens the store, followed by a searchable grid with platform and category chips. `Ctrl K` or `/` focuses search.
+- **App cards (`src/components/AppCard.tsx`):** larger icons, version, compact download counts and platform icons.
+- **Mobile navigation (`src/components/BottomNav.tsx`):** pill highlight on the active tab and a taller touch target.
+
+### Added
+- **Smart download hero (`src/components/FeaturedHero.tsx`):** detects the visitor's device and leads with one button such as "Download for Windows" with version, file type and size. Other platforms sit one tap away.
+- **Checksum + trust row:** shows the build's SHA-256 with a copy button when available, or "Official release" for builds fetched live from GitHub.
+- **Send it to your phone:** on laptop, a QR panel opens the Android (or iOS) download on a phone, using the existing sign-in and auto-download flow.
+- `src/lib/detect-os.ts` (device detection and number/hash formatting) and an `xl` icon size in `AppIconBadge`.
+- Keyboard focus rings and reduced-motion support.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

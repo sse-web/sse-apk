@@ -40,16 +40,16 @@ export function TopNavbar() {
 
   return (
     <header className="apk-nav sticky top-0 z-40">
-      <div className="mx-auto flex h-15 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-5">
           <Link
             href="/"
             className="inline-flex shrink-0 items-center gap-2.5 no-underline"
           >
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-600/25">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-600/40">
               <Box className="h-5 w-5" />
             </span>
-            <span className="apk-text-primary text-[15px] font-black tracking-tight">
+            <span className="apk-text-primary apk-display text-base font-bold">
               SSE Store
             </span>
           </Link>
@@ -62,7 +62,7 @@ export function TopNavbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition ${
                     active
                       ? "apk-badge-latest"
                       : "apk-text-secondary hover:bg-emerald-500/10"
