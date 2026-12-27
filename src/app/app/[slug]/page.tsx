@@ -43,6 +43,7 @@ import { ChecksumVerifier } from "@/components/ChecksumVerifier";
 import { DeprecationRulePicker } from "@/components/DeprecationRulePicker";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { PlatformIcon } from "@/components/PlatformIcon";
+import { PluginList } from "@/components/PluginList";
 import { QrDownloadModal } from "@/components/QrDownloadModal";
 import {
   PLATFORM_MAP,
@@ -1496,6 +1497,8 @@ function AppDetailInner() {
               })}
             </div>
           )}
+
+          <PluginList slug={slug} />
 
           {/* Latest Release Notes */}
           {latestGroup?.notes && (

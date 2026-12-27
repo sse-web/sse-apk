@@ -5,6 +5,7 @@ import {
   isInstallableReleaseAsset,
   versionMatchesDeprecationRule,
 } from "./platforms";
+import { isPluginAsset } from "./plugins-core";
 import type { FileFormat, GitHubSyncConfig, ReleaseBuildDTO } from "./types";
 
 interface RawGitHubRelease {
@@ -356,12 +357,14 @@ export async function syncAppReleasesFromGitHub(params: {
 
     const matchedForThisRelease: ReleaseBuildDTO[] = [];
 
+    const assetNames = (rel.assets || []).map((a) => String(a.name || "").trim());
     for (const asset of rel.assets || []) {
       const name = String(asset.name || "").trim();
       const url = String(asset.browser_download_url || "").trim();
       if (!name || !url) continue;
 
-      if (!isInstallableReleaseAsset(name)) {
+      // Plugins have their own list; they are not builds of the app.
+      if (isPluginAsset(name, assetNames) || !isInstallableReleaseAsset(name)) {
         skippedAssets.push(name);
         continue;
       }

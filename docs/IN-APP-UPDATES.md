@@ -56,3 +56,11 @@ curl -I "https://<your-site>/api/updates/focusflow/file?edition=full&tag=v3.2.0&
 ## Big apps
 Patches are made with `bsdiff`, which needs roughly ten times the file's size in memory on the build machine. That suits APKs up to a few hundred megabytes.
 For a 1 GB app, build the patch on a larger machine, or add another patch type (the manifest has an `algo` field, and apps ignore types they do not know).
+
+## Companion plugins
+A release opts in by attaching `<App>-plugins.json` with files named `<App>-Plugin-<name>-v<version>.apk`.
+- Those files are left out of the app's download list and shown under **Plugins** on the app page.
+- `GET /api/plugins/<slug>` lists them; `?file=<name>` redirects to a listed file. Like the update API, it is public.
+- Releases without a plugin list behave exactly as before.
+
+Test with `node tests/plugins.test.js`.

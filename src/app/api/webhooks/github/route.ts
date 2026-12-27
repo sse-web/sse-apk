@@ -1,3 +1,4 @@
+import { invalidatePluginCache } from "@/lib/plugins";
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { invalidateGitHubRepoCache } from "@/lib/github-sync";
@@ -53,6 +54,7 @@ export async function POST(req: Request) {
   if (repoFullName) {
     invalidateGitHubRepoCache(repoFullName);
     invalidateUpdateCache(repoFullName);
+    invalidatePluginCache();
   }
 
   return NextResponse.json({
